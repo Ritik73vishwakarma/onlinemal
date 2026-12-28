@@ -92,6 +92,20 @@ def login_required(roles=None):
                     return jsonify({'error': 'Access denied'}), 403
                 flash('Aapko is page ka access nahi hai.', 'error')
                 return redirect(url_for('dashboard'))
+            # Enforce 10-day trial / active subscription lock (allow billing, profile, logout & super admin)
+            if user.role != 'SUPER_ADMIN' and user.shop_id:
+                allowed_when_expired = (
+                    request.path in ('/settings', '/profile', '/logout')
+                    or request.path.startswith('/api/coupon/')
+                    or request.path.startswith('/api/subscription/')
+                )
+                if not allowed_when_expired:
+                    shop = db.session.get(Shop, user.shop_id)
+                    if shop and not shop.has_active_access():
+                        if request.path.startswith('/api/'):
+                            return jsonify({'error': 'Trial/subscription expired. Please renew your plan.'}), 402
+                        flash('Aapka trial/subscription khatam ho gaya hai. Kripya plan renew karein.', 'error')
+                        return redirect(url_for('settings_page'))
             return f(user, *args, **kwargs)
         return wrapped
     return decorator
@@ -230,7 +244,6 @@ def register():
 
         session['user_id'] = user.id
         session['reg_slip_user_id'] = user.id
-        session['reg_slip_once_pwd'] = password
         flash('Registration successful! Aapka 10-day free trial shuru ho gaya hai.', 'success')
         return redirect(url_for('registration_slip'))
 
@@ -247,7 +260,7 @@ def registration_slip():
     # Only the logged-in user (or just-registered) can view their own slip
     if session.get('user_id') and int(session.get('user_id')) != int(user.id):
         return redirect(url_for('dashboard'))
-    once_pwd = session.pop('reg_slip_once_pwd', None)
+    once_pwd = None
     shop = db.session.get(Shop, user.shop_id) if user.shop_id else None
     return render_template(
         'registration_slip.html',
@@ -845,6 +858,13 @@ def verify_subscription(user):
     payment = Payment.query.filter_by(razorpay_order_id=order_id, shop_id=user.shop_id).first()
     if not payment:
         return jsonify({'error': 'Order not found'}), 404
+    if payment.status == 'paid':
+        shop_existing = db.session.get(Shop, user.shop_id)
+        return jsonify({
+            'ok': True,
+            'already_processed': True,
+            'active_until': shop_existing.subscription_active_until.isoformat() if (shop_existing and shop_existing.subscription_active_until) else None
+        })
     payment.razorpay_payment_id = payment_id
     payment.status = 'paid'
 
@@ -904,12 +924,13 @@ def init_db():
     with app.app_context():
         db.create_all()
         sa_email = os.getenv('SUPER_ADMIN_EMAIL', 'admin@rmind.in').strip().lower()
-        if not User.query.filter_by(email=sa_email).first():
+        sa_password = os.getenv('SUPER_ADMIN_PASSWORD', '').strip()
+        if sa_password and not User.query.filter_by(email=sa_email).first():
             sa = User(
                 name='Super Admin', email=sa_email, role='SUPER_ADMIN',
                 gender='male', avatar_url=DEFAULT_AVATARS['male']
             )
-            sa.set_password(os.getenv('SUPER_ADMIN_PASSWORD', 'ChangeThisStrongPassword123!'))
+            sa.set_password(sa_password)
             db.session.add(sa)
             db.session.commit()
 
