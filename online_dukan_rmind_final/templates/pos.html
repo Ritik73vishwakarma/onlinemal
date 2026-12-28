@@ -1,0 +1,476 @@
+{% extends "base.html" %}
+{% block title %}Billing POS — Online Dukan powered by Rmind{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1>Billing POS</h1>
+      <span class="badge green">● Counter Online</span>
+      <span style="color:var(--muted);margin-left:8px;font-size:0.88rem;">{{ shop.name }} • {{ today_str }}</span>
+    </div>
+    {% if user.role == 'OWNER' and not shop.upi_id %}
+      <a href="{{ url_for('settings_page') }}" class="badge amber">⚠ Set UPI ID in Settings for Live QR</a>
+    {% endif %}
+  </div>
+
+  <div class="pos-layout">
+    <div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input id="posSearch" placeholder="Search products by name or barcode..." oninput="filterProducts()" style="flex:1;">
+        <button type="button" class="btn-gradient btn-sm" id="posScanBtn" onclick="openBarcodeScanner('pos')" title="Camera ya hardware scanner">Scan</button>
+      </div>
+      <div class="pill-row">
+        <button class="pill active" onclick="setCat('ALL', this)">All Items</button>
+        {% for c in categories %}
+        <button class="pill" onclick="setCat('{{ c }}', this)">{{ c }}</button>
+        {% endfor %}
+      </div>
+      <div class="prod-grid" id="prodGrid">
+        {% for p in products %}
+        <div class="prod-card" data-name="{{ p.name|lower }}" data-barcode="{{ p.barcode or '' }}" data-cat="{{ p.category or 'General' }}" data-id="{{ p.id }}" data-stock="{{ p.stock }}" data-low="{{ p.low_stock_limit }}" data-price="{{ p.price_paise }}" data-pname="{{ p.name|e }}">
+          {% if p.image_url %}
+          <img src="{{ p.image_url }}" alt="{{ p.name }}" class="prod-thumb" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+          <div class="prod-thumb-fallback" style="display:none;">{{ p.name[:1]|upper }}</div>
+          {% else %}
+          <div class="prod-thumb-fallback">{{ p.name[:1]|upper }}</div>
+          {% endif %}
+          <div class="prod-card-body">
+            <strong>{{ p.name }}</strong>
+            <small style="color:var(--muted);">{{ p.category or 'General' }}</small>
+            <strong style="color:var(--cyan);font-size:1.05rem;">₹{{ '%.2f'|format(p.price_paise/100) }}</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;gap:6px;">
+              <small class="stock-label" style="color:{{ '#f59e0b' if p.stock <= p.low_stock_limit else '#6ee7b7' }};">Stock: {{ p.stock }}</small>
+              <button class="btn-gradient btn-sm add-btn" {% if p.stock <= 0 %}disabled{% endif %} onclick="addToCartFromCard(this)">+ Add</button>
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <p style="color:var(--muted);">Abhi koi product nahi hai. Inventory me jakar add karein.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card pink-border">
+      <h3 style="margin-top:0;">Current Bill / Cart</h3>
+      <div id="cartItems"><p style="color:var(--muted);">Cart khali hai.</p></div>
+
+      <div style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px;" class="customer-fields">
+        <div>
+          <label>Customer Name</label>
+          <input type="text" id="customerName" placeholder="Customer name (optional)">
+        </div>
+        <div>
+          <label>Customer Phone Number</label>
+          <input type="text" id="customerPhone" placeholder="Phone (optional)">
+        </div>
+      </div>
+
+      <button type="button" id="billExtraToggle" onclick="toggleBillExtra()" style="width:100%;margin-top:10px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.04);color:#cbd5e1;cursor:pointer;font-weight:600;text-align:left;">
+        Discount / GST <span id="billExtraArrow" style="float:right;">▼</span>
+      </button>
+      <div id="billExtraSection" style="display:none;margin-top:10px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div><label>Discount (₹)</label><input type="number" id="discountInput" value="0" min="0" oninput="renderCart()"></div>
+          <div><label>GST (%)</label><input value="{{ shop.gst_percent or 0 }}" disabled></div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+        <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><strong id="subAmt">₹0.00</strong></div>
+        <div style="display:flex;justify-content:space-between;font-size:1.25rem;margin-top:6px;">
+          <span>Grand Total</span><strong style="color:var(--cyan);" id="grandAmt">₹0.00</strong>
+        </div>
+      </div>
+
+      <div class="mode-tabs">
+        <button class="mode-btn active" onclick="setMode('CASH', this)">CASH</button>
+        <button class="mode-btn" onclick="setMode('UPI', this)">UPI QR</button>
+        <button class="mode-btn" onclick="setMode('UDHAAR', this)">UDHAAR</button>
+      </div>
+
+      <div id="cashBox">
+        <label>Cash Received (₹)</label>
+        <input type="number" id="cashRec" placeholder="e.g. 1000" oninput="calcChange()">
+        <p style="margin:6px 0;" id="changeMsg"><strong id="changeAmt">Amount pura barabar hai (₹0.00)</strong></p>
+      </div>
+
+      <div id="upiBox" style="display:none;text-align:center;padding:12px;border:1px solid var(--cyan);border-radius:12px;margin-bottom:10px;">
+        <small style="color:var(--cyan);display:block;margin-bottom:6px;">Scan to Pay Exact Bill Amount</small>
+        <img id="upiQrImg" src="" alt="UPI QR" style="width:170px;height:170px;background:#fff;padding:6px;border-radius:10px;display:none;margin:0 auto;">
+        <p id="upiInfo" style="margin:6px 0;font-size:0.85rem;color:var(--muted);"></p>
+        <input id="utrInput" placeholder="UTR / Ref ID (Optional, last 4-12 digits)" style="margin-top:6px;">
+      </div>
+
+      <button class="btn-gradient" style="width:100%;margin-top:8px;" onclick="confirmCheckout()">Confirm Payment & Print Bill</button>
+      <p id="posStatus" style="margin:8px 0 0;font-size:0.88rem;color:var(--cyan);"></p>
+    </div>
+  </div>
+
+  <div id="scannerModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:var(--panel,#1e293b);border:1px solid var(--border,#334155);border-radius:16px;padding:16px;max-width:420px;width:100%;">
+      <h3 style="margin:0 0 8px;">Barcode / QR Scan</h3>
+      <p style="color:var(--muted);font-size:0.88rem;margin:0 0 10px;">Camera se scan karein, ya hardware scanner se barcode search box me type ho jayega.</p>
+      <video id="scanVideo" autoplay playsinline muted style="width:100%;border-radius:12px;background:#000;max-height:280px;"></video>
+      <p id="scanStatus" style="margin:8px 0;font-size:0.85rem;color:var(--cyan);"></p>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn-gradient" style="flex:1;" onclick="focusHardwareScan()">Hardware Scanner Focus</button>
+        <button type="button" class="btn-danger" style="flex:1;" onclick="closeBarcodeScanner()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <style>
+    .prod-card.scan-highlight {
+      border-color: var(--cyan) !important;
+      box-shadow: 0 0 0 2px rgba(34,211,238,0.55), 0 0 18px rgba(34,211,238,0.35);
+      order: -1;
+    }
+    @media (max-width: 560px) {
+      .customer-fields { grid-template-columns: 1fr !important; }
+      #scannerModal > div, #invScannerModal > div { max-width: 100%; }
+    }
+  </style>
+
+  <script>
+    const GST_PCT = {{ shop.gst_percent or 0 }};
+    let cart = [];
+    let currentCat = 'ALL';
+    let currentMode = 'CASH';
+    let grandTotalRupees = 0;
+    let scanStream = null;
+    let scanDetectTimer = null;
+    let scanTarget = 'pos';
+    // All products load once on page open; scan/search is client-side only (no DB hit)
+    const stockMap = {};
+    document.querySelectorAll('.prod-card').forEach(el => {
+      stockMap[el.dataset.id] = parseInt(el.dataset.stock || '0', 10);
+    });
+
+    function toggleBillExtra() {
+      const sec = document.getElementById('billExtraSection');
+      const arrow = document.getElementById('billExtraArrow');
+      const open = sec.style.display !== 'none';
+      sec.style.display = open ? 'none' : 'block';
+      arrow.textContent = open ? '▼' : '▲';
+    }
+
+    function setCat(cat, btn) {
+      currentCat = cat;
+      document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      filterProducts();
+    }
+    function filterProducts() {
+      const q = document.getElementById('posSearch').value.trim().toLowerCase();
+      const grid = document.getElementById('prodGrid');
+      const cards = Array.from(document.querySelectorAll('.prod-card'));
+      let firstMatch = null;
+      cards.forEach(el => {
+        el.classList.remove('scan-highlight');
+        const matchQ = !q || el.dataset.name.includes(q) || (el.dataset.barcode && el.dataset.barcode.toLowerCase().includes(q));
+        const matchC = (currentCat === 'ALL' || el.dataset.cat === currentCat);
+        const show = matchQ && matchC;
+        el.style.display = show ? 'flex' : 'none';
+        if (show && q && !firstMatch) {
+          if (el.dataset.name.includes(q) || (el.dataset.barcode && el.dataset.barcode.toLowerCase().includes(q))) {
+            firstMatch = el;
+          }
+        }
+      });
+      if (firstMatch && q) {
+        firstMatch.classList.add('scan-highlight');
+        grid.prepend(firstMatch);
+      }
+    }
+
+    async function openBarcodeScanner(target) {
+      scanTarget = target || 'pos';
+      const modal = document.getElementById('scannerModal');
+      const status = document.getElementById('scanStatus');
+      modal.style.display = 'flex';
+      status.textContent = 'Camera start ho rahi hai...';
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          status.textContent = 'Is device par camera support nahi. Hardware scanner use karein (Focus button).';
+          return;
+        }
+        scanStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        const video = document.getElementById('scanVideo');
+        video.srcObject = scanStream;
+        await video.play();
+        status.textContent = 'Barcode camera ke saamne rakhein...';
+        startBarcodeDetect(video, status);
+      } catch (err) {
+        status.textContent = 'Camera permission nahi mili. Hardware scanner ke liye Focus dabayein.';
+      }
+    }
+
+    function startBarcodeDetect(video, status) {
+      if (!('BarcodeDetector' in window)) {
+        status.textContent = 'Browser me live barcode detect support nahi. Hardware scanner use karein ya code search box me type karein.';
+        return;
+      }
+      const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'qr_code', 'upc_a', 'upc_e'] });
+      const tick = async () => {
+        if (!scanStream) return;
+        try {
+          const codes = await detector.detect(video);
+          if (codes && codes.length) {
+            const value = (codes[0].rawValue || '').trim();
+            if (value) {
+              applyScannedCode(value);
+              closeBarcodeScanner();
+              return;
+            }
+          }
+        } catch (e) {}
+        scanDetectTimer = setTimeout(tick, 400);
+      };
+      tick();
+    }
+
+    function applyScannedCode(value) {
+      const input = document.getElementById('posSearch');
+      input.value = value;
+      filterProducts();
+      document.getElementById('posStatus').textContent = 'Scanned: ' + value + ' (cart me auto-add nahi hua)';
+    }
+
+    function focusHardwareScan() {
+      closeBarcodeScanner();
+      const input = document.getElementById('posSearch');
+      input.focus();
+      input.select();
+      document.getElementById('posStatus').textContent = 'Hardware scanner ready — ab barcode scan karein.';
+    }
+
+    function closeBarcodeScanner() {
+      if (scanDetectTimer) { clearTimeout(scanDetectTimer); scanDetectTimer = null; }
+      if (scanStream) {
+        scanStream.getTracks().forEach(t => t.stop());
+        scanStream = null;
+      }
+      const video = document.getElementById('scanVideo');
+      if (video) video.srcObject = null;
+      document.getElementById('scannerModal').style.display = 'none';
+    }
+
+    function addToCartFromCard(btn) {
+      const card = btn.closest('.prod-card');
+      if (!card) return;
+      const id = parseInt(card.dataset.id, 10);
+      const name = card.dataset.pname;
+      const pricePaise = parseInt(card.dataset.price || '0', 10);
+      const stock = stockMap[id] != null ? stockMap[id] : parseInt(card.dataset.stock || '0', 10);
+      addToCart(id, name, pricePaise, stock);
+    }
+    function addToCart(id, name, pricePaise, stock) {
+      const liveStock = stockMap[id] != null ? stockMap[id] : stock;
+      if (liveStock <= 0) {
+        document.getElementById('posStatus').textContent = 'Stock khatam — dusra counter bech chuka ho sakta hai.';
+        return;
+      }
+      const existing = cart.find(i => i.id === id);
+      if (existing) {
+        if (existing.qty < liveStock) existing.qty++;
+        else {
+          document.getElementById('posStatus').textContent = 'Available stock: ' + liveStock;
+          return;
+        }
+        existing.stock = liveStock;
+      } else {
+        cart.push({id, name, pricePaise, qty: 1, stock: liveStock});
+      }
+      renderCart();
+      if (currentMode === 'UPI') fetchUpiQr();
+    }
+    function changeQty(id, delta) {
+      const it = cart.find(i => i.id === id);
+      if (!it) return;
+      const liveStock = stockMap[id] != null ? stockMap[id] : it.stock;
+      it.stock = liveStock;
+      it.qty += delta;
+      if (it.qty <= 0) cart = cart.filter(i => i.id !== id);
+      if (it.qty > liveStock) it.qty = liveStock;
+      renderCart();
+      if (currentMode === 'UPI') fetchUpiQr();
+    }
+
+    function applyStockUpdates(updates) {
+      if (!updates) return;
+      let cartChanged = false;
+      Object.keys(updates).forEach(idStr => {
+        const val = updates[idStr];
+        const stock = (typeof val === 'object' && val !== null) ? parseInt(val.stock, 10) : parseInt(val, 10);
+        const low = (typeof val === 'object' && val !== null && val.low != null) ? parseInt(val.low, 10) : null;
+        if (isNaN(stock)) return;
+        stockMap[idStr] = stock;
+        const card = document.querySelector('.prod-card[data-id="' + idStr + '"]');
+        if (card) {
+          card.dataset.stock = String(stock);
+          if (low != null) card.dataset.low = String(low);
+          const label = card.querySelector('.stock-label');
+          if (label) {
+            label.textContent = 'Stock: ' + stock;
+            const lowLimit = low != null ? low : parseInt(card.dataset.low || '5', 10);
+            label.style.color = stock <= 0 ? '#fca5a5' : (stock <= lowLimit ? '#f59e0b' : '#6ee7b7');
+          }
+          const btn = card.querySelector('.add-btn');
+          if (btn) btn.disabled = stock <= 0;
+        }
+        const line = cart.find(i => String(i.id) === String(idStr));
+        if (line) {
+          line.stock = stock;
+          if (stock <= 0) {
+            cart = cart.filter(i => String(i.id) !== String(idStr));
+            cartChanged = true;
+          } else if (line.qty > stock) {
+            line.qty = stock;
+            cartChanged = true;
+          }
+        }
+      });
+      if (cartChanged) {
+        renderCart();
+        if (currentMode === 'UPI') fetchUpiQr();
+        document.getElementById('posStatus').textContent = 'Stock update: dusre counter se change aaya.';
+      }
+    }
+
+    async function refreshStocks() {
+      try {
+        const res = await fetch('/api/pos/stock', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.stocks) applyStockUpdates(data.stocks);
+      } catch (e) {}
+    }
+    // Live multi-counter sync every 3 seconds (stock only — products already in memory)
+    setInterval(refreshStocks, 3000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshStocks();
+    });
+    function renderCart() {
+      const box = document.getElementById('cartItems');
+      if (!cart.length) {
+        box.innerHTML = '<p style="color:var(--muted);">Cart khali hai.</p>';
+        document.getElementById('subAmt').textContent = '₹0.00';
+        document.getElementById('grandAmt').textContent = '₹0.00';
+        grandTotalRupees = 0;
+        calcChange();
+        return;
+      }
+      let subPaise = 0;
+      box.innerHTML = cart.map(i => {
+        const lt = i.pricePaise * i.qty;
+        subPaise += lt;
+        return `<div class="cart-row">
+          <div><strong>${i.name}</strong><br><small>₹${(i.pricePaise/100).toFixed(2)}</small></div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button class="qty-btn" onclick="changeQty(${i.id},-1)">-</button>
+            <span>${i.qty}</span>
+            <button class="qty-btn" onclick="changeQty(${i.id},1)">+</button>
+          </div>
+          <strong>₹${(lt/100).toFixed(2)}</strong>
+        </div>`;
+      }).join('');
+      const disc = parseFloat(document.getElementById('discountInput').value || 0);
+      const gst = subPaise * (GST_PCT / 100);
+      const grandPaise = Math.max(0, subPaise + gst - disc * 100);
+      grandTotalRupees = grandPaise / 100;
+      document.getElementById('subAmt').textContent = '₹' + (subPaise/100).toFixed(2);
+      document.getElementById('grandAmt').textContent = '₹' + grandTotalRupees.toFixed(2);
+      calcChange();
+    }
+    function calcChange() {
+      const rec = parseFloat(document.getElementById('cashRec').value || 0);
+      const total = grandTotalRupees || 0;
+      const diff = rec - total;
+      const el = document.getElementById('changeAmt');
+      const msg = document.getElementById('changeMsg');
+      if (!document.getElementById('cashRec').value && rec === 0) {
+        el.textContent = 'Amount pura barabar hai (₹0.00)';
+        msg.style.color = 'var(--muted)';
+        return;
+      }
+      if (diff > 0) {
+        el.textContent = 'Customer ko wapas dena hai: ₹' + diff.toFixed(2);
+        msg.style.color = 'var(--green)';
+      } else if (diff < 0) {
+        el.textContent = 'Customer se aur lena hai: ₹' + Math.abs(diff).toFixed(2);
+        msg.style.color = '#f59e0b';
+      } else {
+        el.textContent = 'Amount pura barabar hai (₹0.00)';
+        msg.style.color = 'var(--green)';
+      }
+    }
+    function setMode(mode, btn) {
+      currentMode = mode;
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('cashBox').style.display = (mode === 'CASH') ? 'block' : 'none';
+      document.getElementById('upiBox').style.display = (mode === 'UPI') ? 'block' : 'none';
+      if (mode === 'UPI') fetchUpiQr();
+    }
+    async function fetchUpiQr() {
+      const info = document.getElementById('upiInfo');
+      const img = document.getElementById('upiQrImg');
+      if (!cart.length) { info.textContent = 'Pehle cart me product add karein.'; img.style.display='none'; return; }
+      const csrf = document.querySelector('meta[name="csrf-token"]').content;
+      const res = await fetch('/api/pos/generate-upi-uri', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+        body: JSON.stringify({items: cart.map(i => ({id:i.id, qty:i.qty})), discount_rupees: document.getElementById('discountInput').value || 0})
+      });
+      const data = await res.json();
+      if (!res.ok) { info.textContent = data.error; img.style.display='none'; return; }
+      img.src = data.qr_url;
+      img.style.display = 'block';
+      info.textContent = `UPI ID: ${data.upi_id} | Amount: ₹${data.amount_str}`;
+    }
+    async function confirmCheckout() {
+      const status = document.getElementById('posStatus');
+      if (!cart.length) { status.textContent = 'Cart khali hai.'; return; }
+      const csrf = document.querySelector('meta[name="csrf-token"]').content;
+      const res = await fetch('/api/pos/checkout', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+        body: JSON.stringify({
+          items: cart.map(i => ({id:i.id, qty:i.qty})),
+          payment_mode: currentMode,
+          customer_name: document.getElementById('customerName').value || '',
+          customer_phone: document.getElementById('customerPhone').value || '',
+          cash_received: document.getElementById('cashRec').value || grandTotalRupees,
+          discount_rupees: document.getElementById('discountInput').value || 0,
+          utr_ref: document.getElementById('utrInput').value || ''
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        status.textContent = data.error || 'Checkout failed';
+        if (data.stock_updates) applyStockUpdates(data.stock_updates);
+        else refreshStocks();
+        return;
+      }
+      if (data.stock_updates) applyStockUpdates(data.stock_updates);
+
+      const area = document.getElementById('printReceiptArea');
+      const phoneLine = data.customer_phone ? `<br>Phone: ${data.customer_phone}` : '';
+      area.innerHTML = `<h2>${data.shop_name}</h2>
+        <p>Bill #${data.sale_id} | ${data.created_at}<br>Customer: ${data.customer_name}${phoneLine}<br>Mode: ${data.payment_mode}</p><hr>
+        ${data.items.map(i => `<p>${i.name} x ${i.qty} = ₹${i.total.toFixed(2)}</p>`).join('')}<hr>
+        <h3>Total: ₹${data.total_rupees.toFixed(2)}</h3>
+        ${data.payment_mode==='CASH' ? `<p>Cash: ₹${data.cash_received_rupees} | Change: ₹${data.change_rupees}</p>` : ''}
+        ${data.utr_ref ? `<p>UTR: ${data.utr_ref}</p>` : ''}
+        <p>Powered by Rmind — Thank you!</p>`;
+      window.print();
+      cart = [];
+      renderCart();
+      status.textContent = `Bill #${data.sale_id} saved! Stock updated.`;
+      // Keep products in memory — only refresh stocks, no full page reload
+      refreshStocks();
+    }
+  </script>
+{% endblock %}

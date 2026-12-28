@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+{% block title %}Inventory Management — Online Dukan powered by Rmind{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <h1>Inventory Management</h1>
+    <div style="display:flex;gap:10px;">
+      <span class="badge cyan">Total: {{ total_products }}</span>
+      <span class="badge amber">Low Stock: {{ low_stock }}</span>
+      <span class="badge" style="border-color:var(--red);color:#fca5a5;">Out: {{ out_of_stock }}</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;" id="formTitle">+ Add Product</h3>
+    <form method="POST" class="form-grid" enctype="multipart/form-data" id="productForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" id="formAction" value="add">
+      <input type="hidden" name="product_id" id="formProductId" value="">
+      <div><label>Product Name</label><input name="name" id="fName" required></div>
+      <div><label>Category</label><input name="category" id="fCategory" value="Grocery"></div>
+      <div><label>Barcode</label><input name="barcode" id="fBarcode"></div>
+      <div><label>Cost Price (₹)</label><input type="number" step="0.01" name="cost" id="fCost" value="0" min="0"></div>
+      <div><label>Selling Price (₹)</label><input type="number" step="0.01" name="price" id="fPrice" required min="0"></div>
+      <div><label>Stock</label><input type="number" name="stock" id="fStock" value="10" required min="0"></div>
+      <div><label>Low Stock Alert</label><input type="number" name="low_stock_limit" id="fLow" value="5" min="0"></div>
+      <div><label>Product Photo (Optional)</label><input type="file" name="image" accept="image/*"></div>
+      <div style="display:flex;align-items:end;gap:8px;flex-wrap:wrap;">
+        <button class="btn-gradient" type="submit" id="formSubmitBtn">+ Add Product</button>
+        <button type="button" class="btn-danger" id="formCancelBtn" style="display:none;" onclick="resetProductForm()">Cancel Edit</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <input id="invSearch" type="text" placeholder="Search by barcode or product name..." style="flex:1;min-width:200px;max-width:420px;" oninput="filterInventory()">
+      <button type="button" class="btn-gradient btn-sm" onclick="openInvScanner()">Scan</button>
+    </div>
+    <table>
+      <thead>
+      <tr>
+        <th>Photo</th>
+        <th>Product Name</th><th>Barcode</th><th>Category</th>
+        {% if user.role == 'OWNER' %}<th>Cost (₹)</th>{% endif %}
+        <th>Price (₹)</th><th>Stock</th><th>Status</th><th>Action</th>
+      </tr>
+      </thead>
+      <tbody id="invTableBody">
+      {% for p in products %}
+      <tr data-name="{{ p.name|lower }}" data-barcode="{{ (p.barcode or '')|lower }}"
+          data-id="{{ p.id }}"
+          data-fullname="{{ p.name }}"
+          data-category="{{ p.category or 'General' }}"
+          data-bc="{{ p.barcode or '' }}"
+          data-cost="{{ '%.2f'|format(p.cost_paise/100) }}"
+          data-price="{{ '%.2f'|format(p.price_paise/100) }}"
+          data-stock="{{ p.stock }}"
+          data-low="{{ p.low_stock_limit }}">
+        <td>
+          {% if p.image_url %}
+          <img src="{{ p.image_url }}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:8px;">
+          {% else %}
+          <span style="display:inline-flex;width:40px;height:40px;align-items:center;justify-content:center;border-radius:8px;background:rgba(255,255,255,0.08);font-weight:700;">{{ p.name[:1]|upper }}</span>
+          {% endif %}
+        </td>
+        <td><strong>{{ p.name }}</strong></td>
+        <td>{{ p.barcode or '-' }}</td>
+        <td>{{ p.category }}</td>
+        {% if user.role == 'OWNER' %}<td>₹{{ '%.2f'|format(p.cost_paise/100) }}</td>{% endif %}
+        <td style="color:var(--cyan);">₹{{ '%.2f'|format(p.price_paise/100) }}</td>
+        <td>{{ p.stock }}</td>
+        <td>
+          {% if p.stock <= 0 %}<span class="badge" style="border-color:var(--red);color:#fca5a5;">Out of Stock</span>
+          {% elif p.stock <= p.low_stock_limit %}<span class="badge amber">Low Stock</span>
+          {% else %}<span class="badge green">In Stock</span>{% endif %}
+        </td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="btn-gradient btn-sm" onclick="editProduct(this)">Edit</button>
+          <form method="POST" style="display:inline;" onsubmit="return confirm('Delete this product?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="product_id" value="{{ p.id }}">
+            <button class="btn-danger btn-sm" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="invScannerModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:var(--panel,#1e293b);border:1px solid var(--border,#334155);border-radius:16px;padding:16px;max-width:420px;width:100%;">
+      <h3 style="margin:0 0 8px;">Inventory Barcode Scan</h3>
+      <p style="color:var(--muted);font-size:0.88rem;margin:0 0 10px;">Camera se scan karein, ya hardware scanner se search box me code aa jayega.</p>
+      <video id="invScanVideo" autoplay playsinline muted style="width:100%;border-radius:12px;background:#000;max-height:280px;"></video>
+      <p id="invScanStatus" style="margin:8px 0;font-size:0.85rem;color:var(--cyan);"></p>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn-gradient" style="flex:1;" onclick="focusInvHardware()">Hardware Scanner Focus</button>
+        <button type="button" class="btn-danger" style="flex:1;" onclick="closeInvScanner()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function filterInventory() {
+      const q = (document.getElementById('invSearch').value || '').trim().toLowerCase();
+      document.querySelectorAll('#invTableBody tr').forEach(tr => {
+        const name = tr.dataset.name || '';
+        const barcode = tr.dataset.barcode || '';
+        tr.style.display = (!q || name.includes(q) || barcode.includes(q)) ? '' : 'none';
+      });
+    }
+
+    function editProduct(btn) {
+      const tr = btn.closest('tr');
+      document.getElementById('formTitle').textContent = 'Edit Product';
+      document.getElementById('formAction').value = 'edit';
+      document.getElementById('formProductId').value = tr.dataset.id;
+      document.getElementById('fName').value = tr.dataset.fullname || '';
+      document.getElementById('fCategory').value = tr.dataset.category || 'General';
+      document.getElementById('fBarcode').value = tr.dataset.bc || '';
+      document.getElementById('fCost').value = tr.dataset.cost || '0';
+      document.getElementById('fPrice').value = tr.dataset.price || '0';
+      document.getElementById('fStock').value = tr.dataset.stock || '0';
+      document.getElementById('fLow').value = tr.dataset.low || '5';
+      document.getElementById('formSubmitBtn').textContent = 'Save Changes';
+      document.getElementById('formCancelBtn').style.display = 'inline-block';
+      document.getElementById('productForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function resetProductForm() {
+      document.getElementById('formTitle').textContent = '+ Add Product';
+      document.getElementById('formAction').value = 'add';
+      document.getElementById('formProductId').value = '';
+      document.getElementById('productForm').reset();
+      document.getElementById('fCategory').value = 'Grocery';
+      document.getElementById('fStock').value = '10';
+      document.getElementById('fLow').value = '5';
+      document.getElementById('fCost').value = '0';
+      document.getElementById('formSubmitBtn').textContent = '+ Add Product';
+      document.getElementById('formCancelBtn').style.display = 'none';
+    }
+
+    let invStream = null;
+    let invTimer = null;
+
+    async function openInvScanner() {
+      const modal = document.getElementById('invScannerModal');
+      const status = document.getElementById('invScanStatus');
+      modal.style.display = 'flex';
+      status.textContent = 'Camera start ho rahi hai...';
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          status.textContent = 'Camera support nahi. Hardware scanner use karein.';
+          return;
+        }
+        invStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        const video = document.getElementById('invScanVideo');
+        video.srcObject = invStream;
+        await video.play();
+        status.textContent = 'Barcode camera ke saamne rakhein...';
+        if (!('BarcodeDetector' in window)) {
+          status.textContent = 'Live detect support nahi. Hardware scanner Focus use karein.';
+          return;
+        }
+        const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'qr_code', 'upc_a', 'upc_e'] });
+        const tick = async () => {
+          if (!invStream) return;
+          try {
+            const codes = await detector.detect(video);
+            if (codes && codes.length) {
+              const value = (codes[0].rawValue || '').trim();
+              if (value) {
+                document.getElementById('invSearch').value = value;
+                filterInventory();
+                closeInvScanner();
+                return;
+              }
+            }
+          } catch (e) {}
+          invTimer = setTimeout(tick, 400);
+        };
+        tick();
+      } catch (err) {
+        status.textContent = 'Camera permission nahi mili. Hardware scanner Focus dabayein.';
+      }
+    }
+
+    function focusInvHardware() {
+      closeInvScanner();
+      const input = document.getElementById('invSearch');
+      input.focus();
+      input.select();
+    }
+
+    function closeInvScanner() {
+      if (invTimer) { clearTimeout(invTimer); invTimer = null; }
+      if (invStream) {
+        invStream.getTracks().forEach(t => t.stop());
+        invStream = null;
+      }
+      const video = document.getElementById('invScanVideo');
+      if (video) video.srcObject = null;
+      document.getElementById('invScannerModal').style.display = 'none';
+    }
+  </script>
+{% endblock %}

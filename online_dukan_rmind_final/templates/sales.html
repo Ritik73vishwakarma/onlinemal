@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Sales History — Online Dukan{% endblock %}
+{% block content %}
+  <h1>Sales History</h1>
+  <div class="card">
+    <table>
+      <tr><th>Bill ID</th><th>Customer</th><th>Mode</th><th>UTR Ref</th><th>Total</th><th>Status</th><th>Date</th></tr>
+      {% for s in sales %}
+      <tr>
+        <td>#{{ s.id }}</td>
+        <td>{{ s.customer_name }}</td>
+        <td><span class="badge cyan">{{ s.payment_mode }}</span></td>
+        <td>{{ s.utr_ref or '-' }}</td>
+        <td>₹{{ '%.2f'|format(s.total_paise/100) }}</td>
+        <td><span class="badge {{ 'green' if s.status=='Paid' else 'amber' }}">{{ s.status }}</span></td>
+        <td>{{ s.created_at.strftime('%d %b %Y, %I:%M %p') }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+{% endblock %}

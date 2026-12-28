@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Registration Successful — Online Dukan</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    @page { size: A4 portrait; margin: 0; }
+    html, body {
+      width: 210mm;
+      min-height: 297mm;
+      margin: 0 auto;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #0f172a;
+    }
+    .slip {
+      width: 210mm;
+      min-height: 297mm;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .banner {
+      height: 90mm;
+      background:
+        linear-gradient(135deg, rgba(15,23,42,0.55), rgba(34,211,238,0.35)),
+        url("{{ url_for('static', filename='nature.jpg') }}") center/cover no-repeat;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 18px;
+      position: relative;
+    }
+    .banner-logo {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #22d3ee, #ec4899);
+      color: #fff;
+      font-weight: 800;
+      font-size: 1.4rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+    }
+    .banner-title {
+      color: #fff;
+      font-size: 1.55rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      text-shadow: 0 2px 8px rgba(0,0,0,0.35);
+    }
+    .banner-sub {
+      color: rgba(255,255,255,0.9);
+      font-size: 0.95rem;
+      margin-top: 4px;
+    }
+    .success-bar {
+      background: #16a34a;
+      color: #fff;
+      text-align: center;
+      font-weight: 800;
+      font-size: 1.15rem;
+      padding: 12px 16px;
+      letter-spacing: 0.04em;
+    }
+    .panel {
+      flex: 1;
+      padding: 22px 28px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .profile-row {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      background: #f8fafc;
+    }
+    .avatar {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid #22d3ee;
+      background: #e2e8f0;
+      flex-shrink: 0;
+    }
+    .avatar-fallback {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      border: 3px solid #22d3ee;
+      background: linear-gradient(135deg, #22d3ee, #ec4899);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 2.2rem;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .profile-meta h2 {
+      font-size: 1.35rem;
+      margin-bottom: 4px;
+      color: #0f172a;
+    }
+    .profile-meta p {
+      color: #475569;
+      font-size: 0.95rem;
+      margin: 2px 0;
+    }
+    .details-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .detail-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 14px 16px;
+      background: #fff;
+    }
+    .detail-card h3 {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #64748b;
+      margin-bottom: 8px;
+    }
+    .detail-card .value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #0f172a;
+      word-break: break-word;
+    }
+    .pwd-box {
+      grid-column: 1 / -1;
+      border: 1px solid #bbf7d0;
+      background: #f0fdf4;
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .pwd-box h3 {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #15803d;
+      margin-bottom: 8px;
+    }
+    .pwd-box .value {
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #14532d;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .pwd-note {
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: #64748b;
+    }
+    .icon-strip {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .icon-item {
+      text-align: center;
+      padding: 12px 6px;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .icon-item .ico {
+      font-size: 1.45rem;
+      margin-bottom: 4px;
+    }
+    .icon-item .lbl {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #334155;
+    }
+    .footer {
+      background: #0f172a;
+      color: #e2e8f0;
+      text-align: center;
+      padding: 18px 20px 22px;
+    }
+    .footer h3 {
+      font-size: 1.2rem;
+      margin-bottom: 4px;
+      color: #fff;
+    }
+    .footer p {
+      font-size: 0.88rem;
+      color: #94a3b8;
+    }
+    .actions {
+      text-align: center;
+      padding: 14px;
+      background: #f1f5f9;
+    }
+    .actions button, .actions a {
+      display: inline-block;
+      margin: 0 6px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: none;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      font-size: 0.95rem;
+    }
+    .btn-print {
+      background: linear-gradient(135deg, #22d3ee, #06b6d4);
+      color: #0f172a;
+    }
+    .btn-dash {
+      background: #0f172a;
+      color: #fff;
+    }
+    @media print {
+      html, body { width: 210mm; height: 297mm; background: #fff; }
+      .slip { box-shadow: none; }
+      .actions, .no-print { display: none !important; }
+      .banner {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .success-bar, .footer, .avatar, .icon-item {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="slip">
+    <div class="banner">
+      <div class="banner-logo">Rm</div>
+      <div class="banner-title">Online Dukan</div>
+      <div class="banner-sub">powered by Rmind</div>
+    </div>
+
+    <div class="success-bar">Registration Successful!</div>
+
+    <div class="panel">
+      <div class="profile-row">
+        {% set avatar_src = user.avatar_url if user.avatar_url else DEFAULT_AVATARS.get(user.gender, DEFAULT_AVATARS['other']) %}
+        <img
+          class="avatar"
+          src="{{ avatar_src }}"
+          alt="{{ user.name }}"
+          onerror="this.onerror=null;this.src='{{ DEFAULT_AVATARS.get(user.gender, DEFAULT_AVATARS['other']) }}';"
+        >
+        <div class="profile-meta">
+          <h2>{{ user.name }}</h2>
+          <p>{{ user.email }}</p>
+          <p>{% if shop %}{{ shop.name }}{% else %}Your Shop{% endif %} · Owner</p>
+        </div>
+      </div>
+
+      <div class="details-grid">
+        <div class="detail-card">
+          <h3>Customer Details</h3>
+          <div class="value">{{ user.name }}</div>
+          <p style="margin-top:6px;color:#64748b;font-size:0.9rem;">{{ user.email }}</p>
+          <p style="margin-top:2px;color:#64748b;font-size:0.9rem;">Role: {{ user.role }}</p>
+        </div>
+        <div class="detail-card">
+          <h3>Shop</h3>
+          <div class="value">{% if shop %}{{ shop.name }}{% else %}—{% endif %}</div>
+          <p style="margin-top:6px;color:#64748b;font-size:0.9rem;">10-Day Free Trial started</p>
+        </div>
+        <div class="pwd-box">
+          <h3>Login Password</h3>
+          {% if once_pwd %}
+          <div class="value">{{ once_pwd }}</div>
+          <p class="pwd-note">Shown only once. Save it securely. Database stores only the hashed password.</p>
+          {% else %}
+          <div class="value">••••••••</div>
+          <p class="pwd-note">Password was shown only once at registration. Use Forgot Password if needed.</p>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="icon-strip">
+        <div class="icon-item"><div class="ico">🧾</div><div class="lbl">Billing POS</div></div>
+        <div class="icon-item"><div class="ico">📦</div><div class="lbl">Inventory</div></div>
+        <div class="icon-item"><div class="ico">👥</div><div class="lbl">Customers</div></div>
+        <div class="icon-item"><div class="ico">📊</div><div class="lbl">Reports</div></div>
+        <div class="icon-item"><div class="ico">💳</div><div class="lbl">UPI & Cash</div></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <h3>Thank You!</h3>
+      <p>Welcome to Online Dukan powered by Rmind. Manage billing, stock &amp; udhaar from one place.</p>
+    </div>
+  </div>
+
+  <div class="actions no-print">
+    <button class="btn-print" type="button" onclick="window.print()">Print / Save as PDF</button>
+    <a class="btn-dash" href="{{ url_for('dashboard') }}">Go to Dashboard</a>
+  </div>
+</body>
+</html>

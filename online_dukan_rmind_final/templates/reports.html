@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Reports & Analytics — Online Dukan{% endblock %}
+{% block content %}
+  <h1>Sales & Profit Reports</h1>
+  <div class="stats-4">
+    <div class="stat-box cyan-border"><small>Total Bills</small><div class="val">{{ bill_count }}</div></div>
+    <div class="stat-box purple-border"><small>Cash Collection</small><div class="val">₹{{ cash_total }}</div></div>
+    <div class="stat-box cyan-border"><small>UPI Collection</small><div class="val" style="color:var(--cyan);">₹{{ upi_total }}</div></div>
+    <div class="stat-box pink-border"><small>Net Profit</small><div class="val" style="color:var(--pink);">₹{{ profit_total }}</div></div>
+  </div>
+  <div class="card">
+    <h3>Pending Udhaar Sales: <span style="color:var(--amber);">₹{{ udhaar_total }}</span></h3>
+  </div>
+{% endblock %}

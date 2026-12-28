@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Online Dukan powered by Rmind</title>
+  <meta name="description" content="Privacy Policy for Online Dukan powered by Rmind explaining how account, shop, and billing data are collected, secured, and used.">
+  <meta name="robots" content="index, follow">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="top-nav">
+    <a href="{{ url_for('index') }}" class="brand" style="text-decoration:none;color:inherit;">
+      <div class="brand-logo">Rm</div>
+      <div>
+        <div class="brand-name">Rmind</div>
+        <div class="brand-sub">powered by Rmind</div>
+      </div>
+    </a>
+    <div class="nav-actions">
+      <a href="{{ url_for('index') }}" class="btn-outline">Back to Home</a>
+      <a href="{{ url_for('login') }}" class="btn-gradient">Login</a>
+    </div>
+  </header>
+
+  <main style="max-width:860px;margin:40px auto;padding:28px;border-radius:16px;background:rgba(17,24,39,0.72);border:1px solid rgba(255,255,255,0.12);line-height:1.7;">
+    <h1>Privacy Policy</h1>
+    <p style="opacity:0.8;margin-bottom:20px;">Last updated: December 28, 2026</p>
+
+    <h3>1. Information We Collect</h3>
+    <p>When you register for Online Dukan powered by Rmind, we collect your shop name, full name, email address, securely hashed password, optional profile photo, and the inventory, customer, and sales records you choose to store in your account.</p>
+
+    <h3>2. How We Use Your Data</h3>
+    <p>We use your information strictly to provide POS billing, inventory management, subscription management via Razorpay, customer support, and account security.</p>
+
+    <h3>3. Payments &amp; Security</h3>
+    <p>Passwords are stored using cryptographic hashing (never in plain text). Subscription payments are processed through Razorpay; we do not store your card or banking credentials on our servers.</p>
+
+    <h3>4. Cookies</h3>
+    <p>We use essential session cookies to keep you signed in and protect forms with CSRF tokens.</p>
+
+    <h3>5. Your Rights &amp; Contact</h3>
+    <p>You may request export or deletion of your account data at any time by contacting your administrator or emailing <strong>support@rmind.in</strong> (update this contact email before launch).</p>
+  </main>
+</body>
+</html>

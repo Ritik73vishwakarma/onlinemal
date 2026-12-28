@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Settings & Subscription — Online Dukan powered by Rmind{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <h1>Settings & Subscription</h1>
+    {% if shop %}<span class="badge green">10-Day Free Trial ({{ days_left }} Days Left)</span>{% endif %}
+  </div>
+
+  <div class="settings-grid">
+    <div>
+      {% if user.role == 'OWNER' and shop %}
+      <div class="card">
+        <h3 style="margin-top:0;">Shop Profile & Secure UPI ID</h3>
+        <form method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="shop_settings">
+          <p><label>Shop Name</label><input name="shop_name" value="{{ shop.name }}" required></p>
+          <p><label>UPI ID (Sirf Owner hi edit kar sakta hai)</label><input name="upi_id" value="{{ shop.upi_id or '' }}" placeholder="e.g. shopname@okaxis ya 9876543210@ybl"></p>
+          <p><label>Default GST (%)</label><input type="number" step="0.5" name="gst_percent" value="{{ shop.gst_percent or 0 }}" min="0" max="28"></p>
+          <button class="btn-gradient" type="submit">Save Shop Settings</button>
+        </form>
+      </div>
+      {% endif %}
+
+      <div class="card">
+        <h3 style="margin-top:0;">Change Password</h3>
+        <form method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="password">
+          <p><label>New Password (min 6 chars)</label><input type="password" name="new_password" minlength="6" required></p>
+          <button class="btn-outline" type="submit">Update Password</button>
+        </form>
+      </div>
+    </div>
+
+    {% if user.role == 'OWNER' %}
+    <div class="card purple-border">
+      <h3 style="margin-top:0;">Subscription Plans (Razorpay Secure)</h3>
+      <div style="display:flex;gap:8px;margin-bottom:8px;">
+        <input id="couponInput" placeholder="Enter Coupon Code (e.g. RMIND20)">
+        <button class="btn-outline" onclick="applyCoupon()">Apply</button>
+      </div>
+      <small id="couponMsg" style="color:var(--green);"></small>
+
+      <div class="plan-cards">
+        <div class="plan-card">
+          <small style="color:var(--cyan);font-weight:700;">MONTHLY</small>
+          <h2 style="margin:6px 0;">₹199 <small style="font-size:0.85rem;color:var(--muted);">/ 1 Month</small></h2>
+          <p style="font-size:0.85rem;color:var(--muted);">Unlimited Bills • Live UPI QR • Staff Roles</p>
+          <button class="btn-gradient" style="width:100%;" onclick="buyPlan('monthly_199')">Subscribe Now</button>
+        </div>
+        <div class="plan-card popular">
+          <small style="color:var(--pink);font-weight:700;">BEST VALUE • SAVE 58%</small>
+          <h2 style="margin:6px 0;">₹499 <small style="font-size:0.85rem;color:var(--muted);">/ 6 Months</small></h2>
+          <p style="font-size:0.85rem;color:var(--muted);">All Features • Priority Support • GST Ready</p>
+          <button class="btn-gradient" style="width:100%;" onclick="buyPlan('semi_499')">Subscribe Now</button>
+        </div>
+      </div>
+      <p id="subStatus" style="margin-top:12px;color:var(--cyan);"></p>
+    </div>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script>
+      async function applyCoupon() {
+        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const code = document.getElementById('couponInput').value.trim();
+        const msg = document.getElementById('couponMsg');
+        const res = await fetch('/api/coupon/preview', {
+          method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
+          body: JSON.stringify({plan_id:'semi_499', coupon_code:code})
+        });
+        const d = await res.json();
+        msg.style.color = d.valid ? '#10b981' : '#ef4444';
+        msg.textContent = d.valid ? `Coupon applied! ${d.discount_percent}% off (6-Mo: ₹${d.final_rupees})` : (d.error || 'Invalid coupon');
+      }
+      async function buyPlan(planId) {
+        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const coupon = document.getElementById('couponInput').value.trim();
+        const status = document.getElementById('subStatus');
+        const res = await fetch('/api/subscription/create-order', {
+          method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
+          body: JSON.stringify({plan_id:planId, coupon_code:coupon})
+        });
+        const data = await res.json();
+        if (!res.ok) { status.textContent = data.error || 'Error creating order'; return; }
+        const rzp = new Razorpay({
+          key: data.key_id, amount: data.amount, currency: data.currency,
+          name: 'Online Dukan by Rmind', order_id: data.order_id,
+          handler: async function (resp) {
+            const v = await fetch('/api/subscription/verify', {
+              method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
+              body: JSON.stringify(resp)
+            });
+            const vd = await v.json();
+            status.textContent = vd.ok ? 'Subscription active! Reloading...' : (vd.error || 'Verification failed');
+            if (vd.ok) setTimeout(() => location.reload(), 1200);
+          }
+        });
+        rzp.open();
+      }
+    </script>
+    {% endif %}
+  </div>
+{% endblock %}

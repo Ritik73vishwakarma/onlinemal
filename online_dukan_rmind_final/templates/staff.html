@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Staff Management — Online Dukan{% endblock %}
+{% block content %}
+  <h1>Staff Management</h1>
+  <div class="card">
+    <h3 style="margin-top:0;">Create Staff Account</h3>
+    <form method="POST" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label>Name</label><input name="name" required></div>
+      <div><label>Email</label><input type="email" name="email" required></div>
+      <div><label>Password</label><input type="password" name="password" minlength="6" required></div>
+      <div><label>Role</label><select name="role"><option value="COUNTER">Counter</option><option value="INVENTORY">Inventory</option></select></div>
+      <div><label>Gender</label><select name="gender"><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></div>
+      <div style="display:flex;align-items:end;"><button class="btn-gradient" type="submit">Create Staff</button></div>
+    </form>
+  </div>
+  <div class="card">
+    <table>
+      <tr><th>Avatar</th><th>Name</th><th>Email</th><th>Role</th><th>Reset Password</th></tr>
+      {% for s in staff_list %}
+      <tr>
+        <td><img src="{{ s.avatar_url }}" class="nav-avatar"></td>
+        <td>{{ s.name }}</td><td>{{ s.email }}</td><td><span class="badge cyan">{{ s.role }}</span></td>
+        <td>
+          <form method="POST" style="display:flex;gap:6px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="reset_pw">
+            <input type="hidden" name="staff_id" value="{{ s.id }}">
+            <input type="password" name="new_password" placeholder="New password" minlength="6" style="width:140px;" required>
+            <button class="btn-outline btn-sm" type="submit">Reset</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+{% endblock %}

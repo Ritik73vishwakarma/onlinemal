@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Online Dukan powered by Rmind{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1>Welcome, {{ user.name }}</h1>
+      <span class="badge green">10-Day Free Trial ({{ days_left }} Days Left)</span>
+      <span style="color:var(--muted);margin-left:10px;font-size:0.9rem;">{{ shop.name }} • {{ today_str }}</span>
+    </div>
+    <div style="display:flex;gap:10px;">
+      {% if user.role in ['OWNER', 'COUNTER'] %}<a href="{{ url_for('pos_page') }}" class="btn-gradient btn-sm">+ New Bill</a>{% endif %}
+      {% if user.role in ['OWNER', 'INVENTORY'] %}<a href="{{ url_for('inventory_page') }}" class="btn-outline btn-sm">+ Add Item</a>{% endif %}
+    </div>
+  </div>
+
+  <div class="stats-4">
+    <div class="stat-box cyan-border"><small>Total Sales</small><div class="val" style="color:var(--cyan);">₹{{ total_sales }}</div></div>
+    <div class="stat-box purple-border"><small>Today Bills</small><div class="val" style="color:#d8b4fe;">{{ today_bills }}</div></div>
+    <div class="stat-box amber-border"><small>Low Stock Alerts</small><div class="val" style="color:var(--amber);">{{ low_stock_count }} Items</div></div>
+    <div class="stat-box pink-border"><small>Current Profit</small><div class="val" style="color:var(--pink);">₹{{ total_profit }}</div></div>
+  </div>
+
+  <div class="dash-grid">
+    <div class="card">
+      <h3 style="margin-top:0;">Sales Trend (Weekly)</h3>
+      <canvas id="salesChart" height="160"></canvas>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;">Recent Bills</h3>
+        {% if user.role == 'OWNER' %}<a href="{{ url_for('sales_page') }}" style="color:var(--cyan);font-size:0.85rem;">View All</a>{% endif %}
+      </div>
+      <table>
+        <tr><th>Bill ID</th><th>Customer</th><th>Mode</th><th>Amount</th><th>Status</th></tr>
+        {% for s in recent_sales %}
+        <tr>
+          <td>#{{ s.id }}</td>
+          <td>{{ s.customer_name }}</td>
+          <td><span class="badge cyan">{{ s.payment_mode }}</span></td>
+          <td>₹{{ '%.2f'|format(s.total_paise/100) }}</td>
+          <td><span class="badge {{ 'green' if s.status=='Paid' else 'amber' }}">{{ s.status }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" style="color:var(--muted);">Abhi koi bill nahi bana hai.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    const ctx = document.getElementById('salesChart');
+    if (ctx) {
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: {{ chart_labels|tojson }},
+          datasets: [{
+            label: 'Sales (₹)',
+            data: {{ chart_values|tojson }},
+            backgroundColor: 'rgba(34,211,238,0.45)',
+            borderColor: '#22d3ee',
+            borderWidth: 2,
+            borderRadius: 8
+          }]
+        },
+        options: { plugins: { legend: { display: false } }, scales: { y: { ticks: { color: '#94a3b8' } }, x: { ticks: { color: '#94a3b8' } } } }
+      });
+    }
+  </script>
+{% endblock %}

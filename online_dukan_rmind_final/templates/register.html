@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Your Online Dukan — powered by Rmind</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="card">
+      <div style="text-align:center;margin-bottom:18px;">
+        <div class="brand-logo" style="margin:0 auto 8px;">Rm</div>
+        <div class="brand-name">Rmind</div>
+        <div class="brand-sub">powered by Rmind</div>
+        <h2 style="margin:12px 0 4px;">Create Your Online Dukan</h2>
+        <small style="color:var(--muted);">Start your 10-Day Free Trial • Manage Billing, Inventory & Udhaar</small>
+      </div>
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+      {% endwith %}
+      <form method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+          <div>
+            <p><label>Shop / Dukan Name</label><input name="shop_name" required placeholder="e.g. Bharat Kirana Store"></p>
+            <p><label>Owner Name</label><input name="name" required placeholder="Aapka poora naam"></p>
+            <p><label>Email Address</label><input type="email" name="email" required placeholder="owner@example.com"></p>
+            <p><label>Password (min 6 chars)</label><input type="password" name="password" minlength="6" required></p>
+          </div>
+          <div>
+            <label>Gender (Default Avatar)</label>
+            <div class="gender-grid" style="margin-bottom:14px;">
+              <label class="gender-opt"><input type="radio" name="gender" value="male" checked><br><img src="/static/avatars/male.svg"><br>Male</label>
+              <label class="gender-opt"><input type="radio" name="gender" value="female"><br><img src="/static/avatars/female.svg"><br>Female</label>
+              <label class="gender-opt"><input type="radio" name="gender" value="other"><br><img src="/static/avatars/neutral.svg"><br>Other</label>
+            </div>
+            <p><label>Upload Owner Photo (Optional — Max 3MB)</label><input type="file" name="photo" accept="image/*"></p>
+            <small style="color:#cbd5e1;">✓ 10-Day Free Trial • ✓ Razorpay Secure • ✓ No Card Required</small>
+          </div>
+        </div>
+        <button class="btn-gradient" style="width:100%;margin-top:16px;" type="submit">Register & Start 10-Day Free Trial</button>
+      </form>
+      <p style="text-align:center;color:var(--muted);margin-bottom:0;">
+        Already have an account? <a href="{{ url_for('login') }}" style="color:var(--cyan);">Login</a> •
+        <a href="{{ url_for('forgot_password') }}" style="color:var(--pink);">Forgot Password?</a>
+      </p>
+    </div>
+  </div>
+</body>
+</html>
