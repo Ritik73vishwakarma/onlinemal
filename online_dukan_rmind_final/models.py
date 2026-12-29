@@ -33,7 +33,7 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     role = db.Column(db.String(20), default='OWNER')  # SUPER_ADMIN, OWNER, COUNTER, INVENTORY
     gender = db.Column(db.String(15), default='other')  # male, female, other
-    avatar_url = db.Column(db.String(255), nullable=False)
+    avatar_url = db.Column(db.Text, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def set_password(self, password: str):
@@ -53,7 +53,7 @@ class Product(db.Model):
     cost_paise = db.Column(db.Integer, nullable=False, default=0)
     stock = db.Column(db.Integer, nullable=False, default=0)
     low_stock_limit = db.Column(db.Integer, nullable=False, default=5)
-    image_url = db.Column(db.String(255), nullable=True)
+    image_url = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class Customer(db.Model):
@@ -109,11 +109,23 @@ class Coupon(db.Model):
 class Payment(db.Model):
     __tablename__ = 'payments'
     id = db.Column(db.Integer, primary_key=True)
-    shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=False)
-    razorpay_order_id = db.Column(db.String(100), unique=True, nullable=False)
+    shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=False, index=True)
+    razorpay_order_id = db.Column(db.String(100), unique=True, nullable=True)
     razorpay_payment_id = db.Column(db.String(100), nullable=True)
+    payment_method = db.Column(db.String(20), default='manual_upi')  # manual_upi, razorpay
+    utr_ref = db.Column(db.String(64), nullable=True, index=True)
     plan_id = db.Column(db.String(20), nullable=False)  # monthly_199 / semi_499
     amount_paise = db.Column(db.Integer, nullable=False)
     coupon_code = db.Column(db.String(32), nullable=True)
-    status = db.Column(db.String(20), default='created')  # created, paid, failed
+    status = db.Column(db.String(20), default='pending')  # pending, approved, rejected, created, paid, failed
+    verified_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class PasswordResetOTP(db.Model):
+    __tablename__ = 'password_reset_otps'
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), nullable=False, index=True)
+    otp_code = db.Column(db.String(6), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    is_used = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
