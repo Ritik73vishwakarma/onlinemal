@@ -25,7 +25,22 @@
           <div>
             <p><label>Shop / Dukan Name</label><input name="shop_name" required placeholder="e.g. Bharat Kirana Store"></p>
             <p><label>Owner Name</label><input name="name" required placeholder="Aapka poora naam"></p>
-            <p><label>Email Address</label><input type="email" name="email" required placeholder="owner@example.com"></p>
+            <p><label>Mobile / WhatsApp Number</label><input type="tel" name="phone" required pattern="[0-9]{10}" maxlength="10" placeholder="10-digit mobile number"></p>
+
+            <p>
+              <label>Email Address (OTP Verify hoga)</label>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input type="email" id="reg_email" name="email" required placeholder="owner@example.com" style="flex:1;">
+                <button type="button" id="sendOtpBtn" class="btn-gradient" style="padding:10px 14px;white-space:nowrap;font-size:13px;" onclick="sendRegOtp()">Send OTP</button>
+              </div>
+              <small id="otpStatus" style="display:block;margin-top:4px;color:var(--muted);"></small>
+            </p>
+
+            <p>
+              <label>Email OTP (6 digits)</label>
+              <input type="text" name="email_otp" required pattern="[0-9]{6}" maxlength="6" placeholder="Gmail par aaya 6-digit OTP daalein">
+            </p>
+
             <p><label>Password (min 10 chars)</label><input type="password" name="password" minlength="10" required></p>
           </div>
           <div>
@@ -36,10 +51,10 @@
               <label class="gender-opt"><input type="radio" name="gender" value="other"><br><img src="/static/avatars/neutral.svg"><br>Other</label>
             </div>
             <p><label>Upload Owner Photo (Optional — Max 3MB)</label><input type="file" name="photo" accept="image/*"></p>
-            <small style="color:#cbd5e1;">✓ 10-Day Free Trial • ✓ Razorpay Secure • ✓ No Card Required</small>
+            <small style="color:#cbd5e1;">✓ 10-Day Free Trial • ✓ Direct UPI Secure • ✓ No Card Required</small>
           </div>
         </div>
-        <button class="btn-gradient" style="width:100%;margin-top:16px;" type="submit">Register & Start 10-Day Free Trial</button>
+        <button class="btn-gradient" style="width:100%;margin-top:16px;" type="submit">Verify Email & Start 10-Day Free Trial</button>
       </form>
       <p style="text-align:center;color:var(--muted);margin-bottom:0;">
         Already have an account? <a href="{{ url_for('login') }}" style="color:var(--cyan);">Login</a> •
@@ -47,5 +62,61 @@
       </p>
     </div>
   </div>
+
+  <script>
+    async function sendRegOtp() {
+      const email = document.getElementById('reg_email').value.trim();
+      const statusEl = document.getElementById('otpStatus');
+      const btn = document.getElementById('sendOtpBtn');
+      const csrfToken = document.querySelector('input[name="csrf_token"]').value;
+
+      if (!email || !email.includes('@')) {
+        statusEl.style.color = '#fb7185';
+        statusEl.textContent = 'Pehle valid email address daalein.';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      statusEl.style.color = '#94a3b8';
+      statusEl.textContent = 'OTP bheja ja raha hai...';
+
+      try {
+        const res = await fetch('/api/register/send-otp', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          statusEl.style.color = '#34d399';
+          statusEl.textContent = data.message || 'OTP bhej diya gaya hai! Apna Gmail check karein.';
+          let sec = 60;
+          const timer = setInterval(() => {
+            btn.textContent = `Resend (${sec}s)`;
+            sec--;
+            if (sec < 0) {
+              clearInterval(timer);
+              btn.disabled = false;
+              btn.textContent = 'Resend OTP';
+            }
+          }, 1000);
+        } else {
+          statusEl.style.color = '#fb7185';
+          statusEl.textContent = data.error || 'OTP bhejne mein error aaya.';
+          btn.disabled = false;
+          btn.textContent = 'Send OTP';
+        }
+      } catch (e) {
+        statusEl.style.color = '#fb7185';
+        statusEl.textContent = 'Network error. Dobara try karein.';
+        btn.disabled = false;
+        btn.textContent = 'Send OTP';
+      }
+    }
+  </script>
 </body>
 </html>
