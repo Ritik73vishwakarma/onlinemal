@@ -110,6 +110,7 @@
       <h3 style="margin:0 0 8px;">Barcode / QR Scan</h3>
       <p style="color:var(--muted);font-size:0.88rem;margin:0 0 10px;">Camera se scan karein, ya hardware scanner se barcode search box me type ho jayega.</p>
       <video id="scanVideo" autoplay playsinline muted style="width:100%;border-radius:12px;background:#000;max-height:280px;"></video>
+      <button type="button" class="btn-gradient btn-sm" id="posTorchBtn" onclick="togglePosTorch()" disabled>🔦 Flashlight</button>
       <p id="scanStatus" style="margin:8px 0;font-size:0.85rem;color:var(--cyan);"></p>
       <div style="display:flex;gap:8px;">
         <button type="button" class="btn-gradient" style="flex:1;" onclick="focusHardwareScan()">Hardware Scanner Focus</button>
@@ -130,6 +131,7 @@
     }
   </style>
 
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/index.min.js"></script>
   <script>
     const GST_PCT = {{ shop.gst_percent or 0 }};
     let cart = [];
@@ -138,126 +140,139 @@
     let grandTotalRupees = 0;
     let scanStream = null;
     let scanDetectTimer = null;
-    let scanTarget = 'pos';
-    // All products load once on page open; scan/search is client-side only (no DB hit)
-    const stockMap = {};
-    document.querySelectorAll('.prod-card').forEach(el => {
-      stockMap[el.dataset.id] = parseInt(el.dataset.stock || '0', 10);
-    });
+    let scanReader = null;
+    let scanTorchOn = false;
+    let scanAudio = null;
+    let scanLocked = false;
 
-    function escapeHtml(value) {
-      return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-    }
-
-    function toggleBillExtra() {
-      const sec = document.getElementById('billExtraSection');
-      const arrow = document.getElementById('billExtraArrow');
-      const open = sec.style.display !== 'none';
-      sec.style.display = open ? 'none' : 'block';
-      arrow.textContent = open ? '▼' : '▲';
-    }
-
-    function setCat(cat, btn) {
-      currentCat = cat;
-      document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      filterProducts();
-    }
-    function filterProducts() {
-      const q = document.getElementById('posSearch').value.trim().toLowerCase();
-      const grid = document.getElementById('prodGrid');
-      const cards = Array.from(document.querySelectorAll('.prod-card'));
-      let firstMatch = null;
-      cards.forEach(el => {
-        el.classList.remove('scan-highlight');
-        const matchQ = !q || el.dataset.name.includes(q) || (el.dataset.barcode && el.dataset.barcode.toLowerCase().includes(q));
-        const matchC = (currentCat === 'ALL' || el.dataset.cat === currentCat);
-        const show = matchQ && matchC;
-        el.style.display = show ? 'flex' : 'none';
-        if (show && q && !firstMatch) {
-          if (el.dataset.name.includes(q) || (el.dataset.barcode && el.dataset.barcode.toLowerCase().includes(q))) {
-            firstMatch = el;
-          }
-        }
-      });
-      if (firstMatch && q) {
-        firstMatch.classList.add('scan-highlight');
-        grid.prepend(firstMatch);
-      }
+    function scanBeep() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        scanAudio = scanAudio || new Ctx();
+        if (scanAudio.state === 'suspended') scanAudio.resume();
+        const osc = scanAudio.createOscillator();
+        const gain = scanAudio.createGain();
+        osc.type = 'sine'; osc.frequency.value = 920;
+        gain.gain.setValueAtTime(0.0001, scanAudio.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.18, scanAudio.currentTime + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, scanAudio.currentTime + 0.16);
+        osc.connect(gain); gain.connect(scanAudio.destination);
+        osc.start(); osc.stop(scanAudio.currentTime + 0.17);
+      } catch (e) {}
     }
 
     async function openBarcodeScanner(target) {
       scanTarget = target || 'pos';
+      scanLocked = false;
       const modal = document.getElementById('scannerModal');
       const status = document.getElementById('scanStatus');
       modal.style.display = 'flex';
-      status.textContent = 'Camera start ho rahi hai...';
+      status.textContent = 'Camera permission maangi ja rahi hai...';
+      if (!window.isSecureContext) {
+        status.textContent = 'Camera ke liye HTTPS ya localhost zaroori hai. Plain HTTP par browser camera access block karta hai.';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = 'Camera API available nahi. Hardware barcode scanner se search box mein code type karein.';
+        return;
+      }
       try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          status.textContent = 'Is device par camera support nahi. Hardware scanner use karein (Focus button).';
-          return;
-        }
         scanStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false
         });
         const video = document.getElementById('scanVideo');
         video.srcObject = scanStream;
         await video.play();
-        status.textContent = 'Barcode camera ke saamne rakhein...';
-        startBarcodeDetect(video, status);
+        const track = scanStream.getVideoTracks()[0];
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        const torch = document.getElementById('posTorchBtn');
+        torch.disabled = !caps.torch;
+        torch.textContent = caps.torch ? '🔦 Flashlight OFF' : 'Flashlight not supported';
+        if (caps.torch) {
+          try {
+            await track.applyConstraints({ advanced: [{ torch: true }] });
+            scanTorchOn = true;
+            torch.textContent = '🔦 Flashlight ON';
+          } catch (e) {}
+        }
+        if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
+          status.textContent = 'Scanner library load nahi hui. Internet connection check karein ya hardware scanner use karein.';
+          return;
+        }
+        scanReader = new window.ZXingBrowser.BrowserMultiFormatReader();
+        status.textContent = 'Barcode ya QR camera ke saamne rakhein...';
+        scanReader.decodeFromVideoElement(video, (result, err) => {
+          if (result && !scanLocked) {
+            const value = (result.getText() || '').trim();
+            if (value) {
+              scanLocked = true;
+              applyScannedCode(value);
+              scanBeep();
+              closeBarcodeScanner();
+            }
+          }
+        });
       } catch (err) {
-        status.textContent = 'Camera permission nahi mili. Hardware scanner ke liye Focus dabayein.';
+        status.textContent = err && err.name === 'NotAllowedError'
+          ? 'Camera permission deny hui. Browser settings mein camera allow karein.'
+          : 'Camera start nahi ho paya. Hardware scanner use karein.';
       }
     }
 
-    function startBarcodeDetect(video, status) {
-      if (!('BarcodeDetector' in window)) {
-        status.textContent = 'Browser me live barcode detect support nahi. Hardware scanner use karein ya code search box me type karein.';
-        return;
+    async function togglePosTorch() {
+      if (!scanStream) return;
+      const track = scanStream.getVideoTracks()[0];
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (!caps.torch) return;
+      try {
+        scanTorchOn = !scanTorchOn;
+        await track.applyConstraints({ advanced: [{ torch: scanTorchOn }] });
+        document.getElementById('posTorchBtn').textContent = scanTorchOn ? '🔦 Flashlight ON' : '🔦 Flashlight OFF';
+      } catch (e) {
+        document.getElementById('scanStatus').textContent = 'Flashlight control is device par supported nahi.';
       }
-      const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'qr_code', 'upc_a', 'upc_e'] });
-      const tick = async () => {
-        if (!scanStream) return;
-        try {
-          const codes = await detector.detect(video);
-          if (codes && codes.length) {
-            const value = (codes[0].rawValue || '').trim();
-            if (value) {
-              applyScannedCode(value);
-              closeBarcodeScanner();
-              return;
-            }
-          }
-        } catch (e) {}
-        scanDetectTimer = setTimeout(tick, 400);
-      };
-      tick();
     }
 
     function applyScannedCode(value) {
-      const input = document.getElementById('posSearch');
-      input.value = value;
-      filterProducts();
-      document.getElementById('posStatus').textContent = 'Scanned: ' + value + ' (cart me auto-add nahi hua)';
+      const card = Array.from(document.querySelectorAll('.prod-card')).find(el =>
+        (el.dataset.barcode || '').trim().toLowerCase() === value.toLowerCase()
+      );
+      if (card) {
+        const id = parseInt(card.dataset.id, 10);
+        const name = card.dataset.pname;
+        const pricePaise = parseInt(card.dataset.price || '0', 10);
+        const stock = stockMap[id] != null ? stockMap[id] : parseInt(card.dataset.stock || '0', 10);
+        addToCart(id, name, pricePaise, stock);
+        document.getElementById('posStatus').textContent = 'Scanned ' + value + ' — product cart mein add ho gaya.';
+      } else {
+        const input = document.getElementById('posSearch');
+        input.value = value;
+        filterProducts();
+        document.getElementById('posStatus').textContent = 'Code ' + value + ' mila, lekin is barcode ka product inventory mein nahi mila.';
+      }
     }
 
     function focusHardwareScan() {
       closeBarcodeScanner();
       const input = document.getElementById('posSearch');
-      input.focus();
-      input.select();
-      document.getElementById('posStatus').textContent = 'Hardware scanner ready — ab barcode scan karein.';
+      input.focus(); input.select();
+      document.getElementById('posStatus').textContent = 'Hardware scanner ready — barcode scan karein.';
     }
 
     function closeBarcodeScanner() {
-      if (scanDetectTimer) { clearTimeout(scanDetectTimer); scanDetectTimer = null; }
+      if (scanReader && scanReader.reset) { try { scanReader.reset(); } catch (e) {} }
+      scanReader = null;
       if (scanStream) {
         scanStream.getTracks().forEach(t => t.stop());
         scanStream = null;
       }
+      scanTorchOn = false;
       const video = document.getElementById('scanVideo');
       if (video) video.srcObject = null;
+      const torch = document.getElementById('posTorchBtn');
+      if (torch) { torch.disabled = true; torch.textContent = '🔦 Flashlight'; }
       document.getElementById('scannerModal').style.display = 'none';
     }
 
