@@ -83,7 +83,7 @@
 
       <div class="mode-tabs">
         <button class="mode-btn active" onclick="setMode('CASH', this)">CASH</button>
-        <button class="mode-btn" disabled title="Verified payment integration pending">UPI (Coming soon)</button>
+        <button class="mode-btn" onclick="setMode('UPI', this)">UPI</button>
         <button class="mode-btn" onclick="setMode('UDHAAR', this)">UDHAAR</button>
       </div>
 
@@ -96,8 +96,8 @@
       <div id="upiBox" style="display:none;text-align:center;padding:12px;border:1px solid var(--cyan);border-radius:12px;margin-bottom:10px;">
         <small style="color:var(--cyan);display:block;margin-bottom:6px;">Scan to Pay Exact Bill Amount</small>
         <img id="upiQrImg" src="" alt="UPI QR" style="width:170px;height:170px;background:#fff;padding:6px;border-radius:10px;display:none;margin:0 auto;">
-        <p id="upiInfo" style="margin:6px 0;font-size:0.85rem;color:var(--muted);"></p>
-        <p>UPI checkout is temporarily disabled until payment confirmation can be verified securely.</p>
+        <p id="upiInfo" style="margin:6px 0;font-size:0.85rem;color:var(--muted);">Loading QR...</p>
+        <input type="text" id="utrInput" placeholder="UTR / Ref No. (optional)" style="margin-top:8px;width:100%;text-align:center;">
       </div>
 
       <button class="btn-gradient" style="width:100%;margin-top:8px;" onclick="confirmCheckout()">Confirm Payment & Print Bill</button>
@@ -145,6 +145,7 @@
     let scanStream = null;
     let scanReader = null;
     let scanControls = null;
+    let scanNativeActive = false;
     let scanTorchOn = false;
     let scanAudio = null;
     let scanLocked = false;
@@ -228,13 +229,8 @@
         return;
       }
 
-      if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
-        status.textContent = 'Scanner library load nahi hui. Internet connection check karein ya hardware scanner use karein.';
-        return;
-      }
-
       try {
-        if (scanControls || scanStream) {
+        if (scanControls || scanStream || scanNativeActive) {
           closeBarcodeScanner();
           modal.style.display = 'flex';
         }
@@ -243,7 +239,8 @@
           video: {
             facingMode: { ideal: 'environment' },
             width: { ideal: 1280 },
-            height: { ideal: 720 }
+            height: { ideal: 720 },
+            focusMode: { ideal: 'continuous' }
           },
           audio: false
         };
@@ -258,9 +255,46 @@
         torch.disabled = !caps.torch;
         torch.textContent = caps.torch ? '🔦 Flashlight OFF' : 'Flashlight not supported';
 
-        scanReader = new window.ZXingBrowser.BrowserMultiFormatReader();
         status.textContent = 'Barcode ya QR camera ke saamne rakhein...';
 
+        // 1. ULTRA-FAST: Native Browser BarcodeDetector API (Chrome / Android)
+        if ('BarcodeDetector' in window) {
+          try {
+            const detector = new BarcodeDetector({
+              formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e', 'qr_code']
+            });
+            scanNativeActive = true;
+            const scanLoop = async () => {
+              if (!scanNativeActive || scanLocked) return;
+              try {
+                const codes = await detector.detect(video);
+                if (codes.length > 0 && codes[0].rawValue) {
+                  const value = codes[0].rawValue.trim();
+                  if (value && !scanLocked) {
+                    scanLocked = true;
+                    applyScannedCode(value);
+                    scanBeep();
+                    closeBarcodeScanner();
+                    return;
+                  }
+                }
+              } catch (e) {}
+              requestAnimationFrame(scanLoop);
+            };
+            requestAnimationFrame(scanLoop);
+            return;
+          } catch (e) {
+            scanNativeActive = false;
+          }
+        }
+
+        // 2. FALLBACK: ZXing BrowserMultiFormatReader
+        if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
+          status.textContent = 'Scanner library load nahi hui. Internet check karein ya hardware scanner use karein.';
+          return;
+        }
+
+        scanReader = new window.ZXingBrowser.BrowserMultiFormatReader();
         scanControls = await scanReader.decodeFromVideoElement(video, (result, err) => {
           if (result && !scanLocked) {
             const value = (result.getText() || '').trim();
@@ -322,6 +356,7 @@
     }
 
     function closeBarcodeScanner() {
+      scanNativeActive = false;
       if (scanControls) {
         try { scanControls.stop(); } catch (e) {}
         scanControls = null;
@@ -503,7 +538,7 @@
     function setMode(mode, btn) {
       currentMode = mode;
       document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      if (btn) btn.classList.add('active');
       document.getElementById('cashBox').style.display = (mode === 'CASH') ? 'block' : 'none';
       document.getElementById('upiBox').style.display = (mode === 'UPI') ? 'block' : 'none';
       if (mode === 'UPI') fetchUpiQr();
@@ -512,21 +547,35 @@
     async function fetchUpiQr() {
       const info = document.getElementById('upiInfo');
       const img = document.getElementById('upiQrImg');
-      if (!cart.length) { info.textContent = 'Pehle cart me product add karein.'; img.style.display = 'none'; return; }
-      const csrf = document.querySelector('meta[name="csrf-token"]').content;
-      const res = await fetch('/api/pos/generate-upi-uri', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-        body: JSON.stringify({
-          items: cart.map(i => ({ id: i.id, qty: i.qty })),
-          discount_rupees: document.getElementById('discountInput').value || 0
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) { info.textContent = data.error; img.style.display = 'none'; return; }
-      img.src = data.qr_url;
-      img.style.display = 'block';
-      info.textContent = `UPI ID: ${data.upi_id} | Amount: ₹${data.amount_str}`;
+      if (!cart.length) {
+        info.textContent = 'Pehle cart me product add karein.';
+        img.style.display = 'none';
+        return;
+      }
+      info.textContent = 'QR generate ho raha hai...';
+      try {
+        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const res = await fetch('/api/pos/generate-upi-uri', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+          body: JSON.stringify({
+            items: cart.map(i => ({ id: i.id, qty: i.qty })),
+            discount_rupees: document.getElementById('discountInput').value || 0
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          info.textContent = data.error || 'Settings me UPI ID save karein.';
+          img.style.display = 'none';
+          return;
+        }
+        img.src = data.qr_url;
+        img.style.display = 'block';
+        info.textContent = `UPI ID: ${data.upi_id} | Amount: ₹${data.amount_str}`;
+      } catch (e) {
+        info.textContent = 'QR load nahi ho paya. Connection check karein.';
+        img.style.display = 'none';
+      }
     }
 
     async function confirmCheckout() {
@@ -566,6 +615,7 @@
         <p>Powered by Rmind — Thank you!</p>`;
       window.print();
       cart = [];
+      if (document.getElementById('utrInput')) document.getElementById('utrInput').value = '';
       renderCart();
       status.textContent = `Bill #${data.sale_id} saved! Stock updated.`;
       refreshStocks();
