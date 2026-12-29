@@ -1,7 +1,80 @@
 {% extends "base.html" %}
-{% block title %}Super Admin — Coupons & Owners{% endblock %}
+{% block title %}Super Admin — Payments, Coupons & Owners{% endblock %}
 {% block content %}
-  <h1>Super Admin — Coupons & Owners</h1>
+  <h1>Super Admin — Payments, Coupons & Owners</h1>
+
+  <!-- ===== PENDING UPI SUBSCRIPTION REQUESTS ===== -->
+  <div class="card purple-border" style="margin-bottom:20px;">
+    <h3 style="margin-top:0;color:var(--cyan);">
+      Pending Subscription Payments (Direct UPI)
+      {% if pending_payments %}
+        <span class="badge yellow" style="margin-left:8px;">{{ pending_payments|length }} Pending</span>
+      {% endif %}
+    </h3>
+    {% if pending_payments %}
+      <div style="overflow-x:auto;">
+        <table>
+          <tr>
+            <th>Shop & Owner</th>
+            <th>Phone</th>
+            <th>Plan & Amount</th>
+            <th>Payer Name (UPI)</th>
+            <th>UTR / Ref No.</th>
+            <th>Action</th>
+          </tr>
+          {% for pay in pending_payments %}
+          <tr>
+            <td>
+              <strong>{{ shop_map[pay.shop_id].name if pay.shop_id in shop_map else 'Shop #' ~ pay.shop_id }}</strong>
+              {% if pay.shop_id in owner_by_shop %}
+                <div style="font-size:0.78rem;color:var(--muted);">{{ owner_by_shop[pay.shop_id].email }}</div>
+              {% endif %}
+            </td>
+            <td>
+              {% if pay.shop_id in owner_by_shop and owner_by_shop[pay.shop_id].phone %}
+                <a href="tel:{{ owner_by_shop[pay.shop_id].phone }}" style="color:var(--cyan);text-decoration:none;">{{ owner_by_shop[pay.shop_id].phone }}</a>
+              {% else %}
+                <span style="color:var(--muted);">-</span>
+              {% endif %}
+            </td>
+            <td>
+              <strong>{{ plans[pay.plan_id].display if pay.plan_id in plans else pay.plan_id }}</strong>
+              <div style="font-size:0.8rem;color:var(--green);">
+                ₹{{ '%.2f'|format(pay.amount_paise / 100) }}
+                {% if pay.coupon_code %}<span style="color:var(--pink);">({{ pay.coupon_code }})</span>{% endif %}
+              </div>
+            </td>
+            <td><strong style="color:#fff;">{{ pay.payer_name or 'N/A' }}</strong></td>
+            <td><code style="color:var(--cyan);">{{ pay.utr_ref or 'N/A' }}</code></td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <form method="POST" style="display:inline;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="approve_payment">
+                  <input type="hidden" name="payment_id" value="{{ pay.id }}">
+                  <button class="btn-gradient btn-sm" type="submit">✓ Verify & Add Days</button>
+                </form>
+                <form method="POST" style="display:inline;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="reject_payment">
+                  <input type="hidden" name="payment_id" value="{{ pay.id }}">
+                  <button class="btn-outline btn-sm" type="submit" style="border-color:#ef4444;color:#ef4444;">✗ Reject</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      <small style="display:block;margin-top:8px;color:var(--muted);">
+        Note: Agar shop ka purana subscription abhi active hai, toh <strong>Verify & Add Days</strong> click karne par naye plan ke din (+30 / +180) purani expiry date mein jud jayenge.
+      </small>
+    {% else %}
+      <p style="color:var(--muted);margin:0;">Abhi koi pending payment request nahi hai.</p>
+    {% endif %}
+  </div>
+
+  <!-- ===== CREATE COUPON ===== -->
   <div class="card">
     <h3 style="margin-top:0;">Create Discount Coupon</h3>
     <form method="POST" class="form-grid">
@@ -12,6 +85,8 @@
       <div style="display:flex;align-items:end;"><button class="btn-gradient" type="submit">Create Coupon</button></div>
     </form>
   </div>
+
+  <!-- ===== ALL COUPONS ===== -->
   <div class="card">
     <h3>All Coupons</h3>
     <table>
@@ -32,24 +107,44 @@
       {% endfor %}
     </table>
   </div>
+
+  <!-- ===== REGISTERED SHOP OWNERS ===== -->
   <div class="card">
     <h3>Registered Shop Owners (Backup Password Reset)</h3>
-    <table>
-      <tr><th>Name</th><th>Email</th><th>Reset Password</th></tr>
-      {% for o in owners %}
-      <tr>
-        <td>{{ o.name }}</td><td>{{ o.email }}</td>
-        <td>
-          <form method="POST" style="display:flex;gap:6px;">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="reset_owner_pw">
-            <input type="hidden" name="user_id" value="{{ o.id }}">
-            <input type="password" name="new_password" placeholder="New password" minlength="6" style="width:150px;" required>
-            <button class="btn-outline btn-sm" type="submit">Reset</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </table>
+    <div style="overflow-x:auto;">
+      <table>
+        <tr><th>Name & Shop</th><th>Phone</th><th>Email</th><th>Plan Valid Until</th><th>Reset Password</th></tr>
+        {% for o in owners %}
+        <tr>
+          <td>
+            <strong>{{ o.name }}</strong>
+            {% if o.shop_id in shop_map %}
+              <div style="font-size:0.78rem;color:var(--muted);">{{ shop_map[o.shop_id].name }}</div>
+            {% endif %}
+          </td>
+          <td>{{ o.phone or '-' }}</td>
+          <td>{{ o.email }}</td>
+          <td>
+            {% if o.shop_id in shop_map and shop_map[o.shop_id].subscription_active_until %}
+              <span class="badge green">{{ shop_map[o.shop_id].subscription_active_until.strftime('%d %b %Y') }}</span>
+            {% elif o.shop_id in shop_map and shop_map[o.shop_id].trial_ends_at %}
+              <span class="badge yellow">Trial: {{ shop_map[o.shop_id].trial_ends_at.strftime('%d %b %Y') }}</span>
+            {% else %}
+              <span style="color:var(--muted);">-</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="POST" style="display:flex;gap:6px;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="reset_owner_pw">
+              <input type="hidden" name="user_id" value="{{ o.id }}">
+              <input type="password" name="new_password" placeholder="New password" minlength="6" style="width:150px;" required>
+              <button class="btn-outline btn-sm" type="submit">Reset</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
   </div>
 {% endblock %}
