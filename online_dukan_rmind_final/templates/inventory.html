@@ -200,7 +200,15 @@
         const caps = track.getCapabilities ? track.getCapabilities() : {};
         const torch = document.getElementById('invTorchBtn');
         torch.disabled = !caps.torch;
-        torch.textContent = caps.torch ? '🔦 Flashlight ON/OFF' : 'Flashlight not supported';
+        torch.textContent = caps.torch ? '🔦 Flashlight OFF' : 'Flashlight not supported';
+        if (caps.torch) {
+          try {
+            await track.applyConstraints({ advanced: [{ torch: true }] });
+            invTorchOn = true;
+          } catch (e) {
+            status.textContent = 'Flashlight auto-on nahi ho payi; agar zaroorat ho to button dabayein.';
+          }
+        }
         status.textContent = 'Barcode ya QR ko camera ke saamne rakhein...';
         if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
           status.textContent = 'Scanner library load nahi hui. Internet connection check karke page reload karein.';
