@@ -36,6 +36,11 @@ if raw_db_url.startswith('postgres://'):
 
 app.config['SQLALCHEMY_DATABASE_URI'] = raw_db_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+    'pool_pre_ping': True,   # Query se pehle check karega ki Render DB connection zinda hai ya nahi
+    'pool_recycle': 240,     # Har 4 minute mein naya fresh connection banayega
+    'pool_timeout': 30,
+}
 app.config['UPLOAD_FOLDER'] = os.path.join(app.root_path, 'static', 'uploads')
 app.config['MAX_CONTENT_LENGTH'] = 3 * 1024 * 1024  # 3 MB
 app.config['SESSION_COOKIE_HTTPONLY'] = True
@@ -428,8 +433,8 @@ def pos_checkout(user):
         return jsonify({'error': 'Invalid payment mode.'}), 400
     # A static UPI QR and a user-entered UTR do not prove that money was received.
     # Do not create a Paid sale until a verified payment provider flow is integrated.
-    if payment_mode == 'UPI':
-        return jsonify({'error': 'UPI checkout abhi disabled hai: QR/UTR se payment verify nahi hota. Verified payment integration ke baad enable hoga. Filhaal CASH ya UDHAAR use karein.'}), 409
+    #if payment_mode == 'UPI':
+        #return jsonify({'error': 'UPI checkout abhi disabled hai: QR/UTR se payment verify nahi hota. Verified payment integration ke baad enable hoga. Filhaal CASH ya UDHAAR use karein.'}), 409
     utr_ref = (data.get('utr_ref') or '').strip()[:64]
     customer_name = ((data.get('customer_name') or '').strip() or 'Walk-in Customer')[:100]
     customer_phone = ((data.get('customer_phone') or '').strip() or None)
