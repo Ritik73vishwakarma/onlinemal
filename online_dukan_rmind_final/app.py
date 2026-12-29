@@ -1,7 +1,8 @@
 import os
 os.environ.setdefault('SQLALCHEMY_NATIVE_HELPERS', '0')
 os.environ.setdefault('DISABLE_SQLALCHEMY_CYTHON', '1')
-
+import json
+import urllib.request
 import re
 import hmac
 import secrets
@@ -60,6 +61,7 @@ app.config['SESSION_COOKIE_SECURE'] = os.getenv('FLASK_ENV', '').lower() == 'pro
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 csrf = CSRFProtect(app)
 db.init_app(app)
+BREVO_API_KEY = os.getenv('BREVO_API_KEY', '').strip()
 
 # ===== CLOUDINARY CONFIG =====
 CLOUDINARY_CLOUD_NAME = os.getenv('CLOUDINARY_CLOUD_NAME', '').strip()
@@ -122,8 +124,34 @@ def upload_image(photo_file, prefix='img'):
         return None
     photo_file.save(save_path)
     return f"/static/uploads/{fname}"
-
 def send_otp_email(to_email: str, otp_code: str, purpose: str = 'Verification') -> bool:
+    if BREVO_API_KEY and MAIL_USERNAME:
+        url = 'https://api.brevo.com/v3/smtp/email'
+        payload = {
+            'sender': {'name': 'Online Dukan (Rmind)', 'email': MAIL_USERNAME},
+            'to': [{'email': to_email}],
+            'subject': f'Online Dukan (Rmind) — {purpose} OTP: {otp_code}',
+            'textContent': (
+                f"Namaste,\n\n"
+                f"Aapka Online Dukan (Rmind) {purpose} OTP hai:\n\n"
+                f"    {otp_code}\n\n"
+                f"Yeh OTP 10 minute ke liye valid hai. Kisi ke saath share na karein.\n"
+            )
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode('utf-8'),
+            headers={
+                'api-key': BREVO_API_KEY,
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            },
+            method='POST'
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return 200 <= resp.status < 300
+
+    # Local fallback (aapke Windows PC par SMTP chal jayega)
     if not MAIL_USERNAME or not MAIL_APP_PASSWORD:
         return False
     msg = MIMEMultipart('alternative')
@@ -141,6 +169,7 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = 'Verification') 
         server.login(MAIL_USERNAME, MAIL_APP_PASSWORD)
         server.sendmail(MAIL_USERNAME, to_email, msg.as_string())
     return True
+
 
 def get_razorpay_client():
     if razorpay and RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET and not RAZORPAY_KEY_ID.startswith('rzp_test_XXXX'):
