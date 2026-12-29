@@ -16,7 +16,7 @@
     <div>
       <div style="display:flex;gap:8px;align-items:center;">
         <input id="posSearch" placeholder="Search products by name or barcode..." oninput="filterProducts()" style="flex:1;">
-        <button type="button" class="btn-gradient btn-sm" id="posScanBtn" onclick="openBarcodeScanner('pos')" title="Camera ya hardware scanner">Scan</button>
+        <button type="button" class="btn-gradient btn-sm" id="posScanBtn" onclick="openBarcodeScanner('pos')" title="Camera ya hardware scanner">📷 Scan</button>
       </div>
       <div class="pill-row">
         <button class="pill active" onclick="setCat('ALL', this)">All Items</button>
@@ -109,8 +109,8 @@
     <div style="background:var(--panel,#1e293b);border:1px solid var(--border,#334155);border-radius:16px;padding:16px;max-width:420px;width:100%;">
       <h3 style="margin:0 0 8px;">Barcode / QR Scan</h3>
       <p style="color:var(--muted);font-size:0.88rem;margin:0 0 10px;">Camera se scan karein, ya hardware scanner se barcode search box me type ho jayega.</p>
-      <video id="scanVideo" autoplay playsinline muted style="width:100%;border-radius:12px;background:#000;max-height:280px;"></video>
-      <button type="button" class="btn-gradient btn-sm" id="posTorchBtn" onclick="togglePosTorch()" disabled>🔦 Flashlight</button>
+      <video id="scanVideo" autoplay playsinline muted style="width:100%;border-radius:12px;background:#000;max-height:280px;object-fit:cover;"></video>
+      <button type="button" class="btn-gradient btn-sm" id="posTorchBtn" onclick="togglePosTorch()" style="margin-top:8px;width:100%;" disabled>🔦 Flashlight</button>
       <p id="scanStatus" style="margin:8px 0;font-size:0.85rem;color:var(--cyan);"></p>
       <div style="display:flex;gap:8px;">
         <button type="button" class="btn-gradient" style="flex:1;" onclick="focusHardwareScan()">Hardware Scanner Focus</button>
@@ -131,21 +131,61 @@
     }
   </style>
 
-  
-<script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js"></script>
 
   <script>
     const GST_PCT = {{ shop.gst_percent or 0 }};
+    const stockMap = {};
     let cart = [];
     let currentCat = 'ALL';
     let currentMode = 'CASH';
     let grandTotalRupees = 0;
+
+    let scanTarget = 'pos';
     let scanStream = null;
-    let scanDetectTimer = null;
     let scanReader = null;
+    let scanControls = null;
     let scanTorchOn = false;
     let scanAudio = null;
     let scanLocked = false;
+
+    // Initial stockMap populate karein
+    document.querySelectorAll('.prod-card').forEach(card => {
+      stockMap[card.dataset.id] = parseInt(card.dataset.stock || '0', 10);
+    });
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[m]);
+    }
+
+    function setCat(cat, btn) {
+      currentCat = cat;
+      document.querySelectorAll('.pill-row .pill').forEach(p => p.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      filterProducts();
+    }
+
+    function filterProducts() {
+      const q = (document.getElementById('posSearch').value || '').trim().toLowerCase();
+      document.querySelectorAll('.prod-card').forEach(card => {
+        const name = card.dataset.name || '';
+        const bc = (card.dataset.barcode || '').toLowerCase();
+        const cat = card.dataset.cat || 'General';
+        const matchCat = currentCat === 'ALL' || cat === currentCat;
+        const matchQ = !q || name.includes(q) || bc.includes(q);
+        card.style.display = (matchCat && matchQ) ? '' : 'none';
+      });
+    }
+
+    function toggleBillExtra() {
+      const sec = document.getElementById('billExtraSection');
+      const arrow = document.getElementById('billExtraArrow');
+      const isHidden = sec.style.display === 'none';
+      sec.style.display = isHidden ? 'block' : 'none';
+      arrow.textContent = isHidden ? '▲' : '▼';
+    }
 
     function scanBeep() {
       try {
@@ -155,12 +195,15 @@
         if (scanAudio.state === 'suspended') scanAudio.resume();
         const osc = scanAudio.createOscillator();
         const gain = scanAudio.createGain();
-        osc.type = 'sine'; osc.frequency.value = 920;
+        osc.type = 'sine';
+        osc.frequency.value = 920;
         gain.gain.setValueAtTime(0.0001, scanAudio.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.18, scanAudio.currentTime + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, scanAudio.currentTime + 0.16);
-        osc.connect(gain); gain.connect(scanAudio.destination);
-        osc.start(); osc.stop(scanAudio.currentTime + 0.17);
+        osc.connect(gain);
+        gain.connect(scanAudio.destination);
+        osc.start();
+        osc.stop(scanAudio.currentTime + 0.17);
       } catch (e) {}
     }
 
@@ -169,43 +212,56 @@
       scanLocked = false;
       const modal = document.getElementById('scannerModal');
       const status = document.getElementById('scanStatus');
+      const video = document.getElementById('scanVideo');
+      const torch = document.getElementById('posTorchBtn');
+
       modal.style.display = 'flex';
       status.textContent = 'Camera permission maangi ja rahi hai...';
+
       if (!window.isSecureContext) {
         status.textContent = 'Camera ke liye HTTPS ya localhost zaroori hai. Plain HTTP par browser camera access block karta hai.';
         return;
       }
+
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         status.textContent = 'Camera API available nahi. Hardware barcode scanner se search box mein code type karein.';
         return;
       }
+
+      if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
+        status.textContent = 'Scanner library load nahi hui. Internet connection check karein ya hardware scanner use karein.';
+        return;
+      }
+
       try {
-        scanStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        if (scanControls || scanStream) {
+          closeBarcodeScanner();
+          modal.style.display = 'flex';
+        }
+
+        const constraints = {
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
           audio: false
-        });
-        const video = document.getElementById('scanVideo');
+        };
+
+        scanStream = await navigator.mediaDevices.getUserMedia(constraints);
         video.srcObject = scanStream;
         await video.play();
+
         const track = scanStream.getVideoTracks()[0];
-        const caps = track.getCapabilities ? track.getCapabilities() : {};
-        const torch = document.getElementById('posTorchBtn');
+        const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+        scanTorchOn = false;
         torch.disabled = !caps.torch;
         torch.textContent = caps.torch ? '🔦 Flashlight OFF' : 'Flashlight not supported';
-        if (caps.torch) {
-          try {
-            await track.applyConstraints({ advanced: [{ torch: true }] });
-            scanTorchOn = true;
-            torch.textContent = '🔦 Flashlight ON';
-          } catch (e) {}
-        }
-        if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
-          status.textContent = 'Scanner library load nahi hui. Internet connection check karein ya hardware scanner use karein.';
-          return;
-        }
+
         scanReader = new window.ZXingBrowser.BrowserMultiFormatReader();
         status.textContent = 'Barcode ya QR camera ke saamne rakhein...';
-        scanReader.decodeFromVideoElement(video, (result, err) => {
+
+        scanControls = await scanReader.decodeFromVideoElement(video, (result, err) => {
           if (result && !scanLocked) {
             const value = (result.getText() || '').trim();
             if (value) {
@@ -217,6 +273,7 @@
           }
         });
       } catch (err) {
+        console.error('POS scanner error:', err);
         status.textContent = err && err.name === 'NotAllowedError'
           ? 'Camera permission deny hui. Browser settings mein camera allow karein.'
           : 'Camera start nahi ho paya. Hardware scanner use karein.';
@@ -226,7 +283,7 @@
     async function togglePosTorch() {
       if (!scanStream) return;
       const track = scanStream.getVideoTracks()[0];
-      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      const caps = track && track.getCapabilities ? track.getCapabilities() : {};
       if (!caps.torch) return;
       try {
         scanTorchOn = !scanTorchOn;
@@ -259,12 +316,16 @@
     function focusHardwareScan() {
       closeBarcodeScanner();
       const input = document.getElementById('posSearch');
-      input.focus(); input.select();
+      input.focus();
+      input.select();
       document.getElementById('posStatus').textContent = 'Hardware scanner ready — barcode scan karein.';
     }
 
     function closeBarcodeScanner() {
-      if (scanReader && scanReader.reset) { try { scanReader.reset(); } catch (e) {} }
+      if (scanControls) {
+        try { scanControls.stop(); } catch (e) {}
+        scanControls = null;
+      }
       scanReader = null;
       if (scanStream) {
         scanStream.getTracks().forEach(t => t.stop());
@@ -272,9 +333,15 @@
       }
       scanTorchOn = false;
       const video = document.getElementById('scanVideo');
-      if (video) video.srcObject = null;
+      if (video) {
+        video.pause();
+        video.srcObject = null;
+      }
       const torch = document.getElementById('posTorchBtn');
-      if (torch) { torch.disabled = true; torch.textContent = '🔦 Flashlight'; }
+      if (torch) {
+        torch.disabled = true;
+        torch.textContent = '🔦 Flashlight';
+      }
       document.getElementById('scannerModal').style.display = 'none';
     }
 
@@ -287,6 +354,7 @@
       const stock = stockMap[id] != null ? stockMap[id] : parseInt(card.dataset.stock || '0', 10);
       addToCart(id, name, pricePaise, stock);
     }
+
     function addToCart(id, name, pricePaise, stock) {
       const liveStock = stockMap[id] != null ? stockMap[id] : stock;
       if (liveStock <= 0) {
@@ -302,11 +370,12 @@
         }
         existing.stock = liveStock;
       } else {
-        cart.push({id, name, pricePaise, qty: 1, stock: liveStock});
+        cart.push({ id, name, pricePaise, qty: 1, stock: liveStock });
       }
       renderCart();
       if (currentMode === 'UPI') fetchUpiQr();
     }
+
     function changeQty(id, delta) {
       const it = cart.find(i => i.id === id);
       if (!it) return;
@@ -368,11 +437,13 @@
         if (data && data.stocks) applyStockUpdates(data.stocks);
       } catch (e) {}
     }
-    // Live multi-counter sync every 3 seconds (stock only — products already in memory)
+
+    // Live multi-counter sync every 3 seconds
     setInterval(refreshStocks, 3000);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) refreshStocks();
     });
+
     function renderCart() {
       const box = document.getElementById('cartItems');
       if (!cart.length) {
@@ -405,6 +476,7 @@
       document.getElementById('grandAmt').textContent = '₹' + grandTotalRupees.toFixed(2);
       calcChange();
     }
+
     function calcChange() {
       const rec = parseFloat(document.getElementById('cashRec').value || 0);
       const total = grandTotalRupees || 0;
@@ -427,6 +499,7 @@
         msg.style.color = 'var(--green)';
       }
     }
+
     function setMode(mode, btn) {
       currentMode = mode;
       document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
@@ -435,37 +508,42 @@
       document.getElementById('upiBox').style.display = (mode === 'UPI') ? 'block' : 'none';
       if (mode === 'UPI') fetchUpiQr();
     }
+
     async function fetchUpiQr() {
       const info = document.getElementById('upiInfo');
       const img = document.getElementById('upiQrImg');
-      if (!cart.length) { info.textContent = 'Pehle cart me product add karein.'; img.style.display='none'; return; }
+      if (!cart.length) { info.textContent = 'Pehle cart me product add karein.'; img.style.display = 'none'; return; }
       const csrf = document.querySelector('meta[name="csrf-token"]').content;
       const res = await fetch('/api/pos/generate-upi-uri', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
-        body: JSON.stringify({items: cart.map(i => ({id:i.id, qty:i.qty})), discount_rupees: document.getElementById('discountInput').value || 0})
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({
+          items: cart.map(i => ({ id: i.id, qty: i.qty })),
+          discount_rupees: document.getElementById('discountInput').value || 0
+        })
       });
       const data = await res.json();
-      if (!res.ok) { info.textContent = data.error; img.style.display='none'; return; }
+      if (!res.ok) { info.textContent = data.error; img.style.display = 'none'; return; }
       img.src = data.qr_url;
       img.style.display = 'block';
       info.textContent = `UPI ID: ${data.upi_id} | Amount: ₹${data.amount_str}`;
     }
+
     async function confirmCheckout() {
       const status = document.getElementById('posStatus');
       if (!cart.length) { status.textContent = 'Cart khali hai.'; return; }
       const csrf = document.querySelector('meta[name="csrf-token"]').content;
       const res = await fetch('/api/pos/checkout', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
         body: JSON.stringify({
-          items: cart.map(i => ({id:i.id, qty:i.qty})),
+          items: cart.map(i => ({ id: i.id, qty: i.qty })),
           payment_mode: currentMode,
           customer_name: document.getElementById('customerName').value || '',
           customer_phone: document.getElementById('customerPhone').value || '',
           cash_received: document.getElementById('cashRec').value || 0,
           discount_rupees: document.getElementById('discountInput').value || 0,
-          utr_ref: document.getElementById('utrInput').value || ''
+          utr_ref: document.getElementById('utrInput')?.value || ''
         })
       });
       const data = await res.json();
@@ -483,15 +561,24 @@
         <p>Bill #${data.sale_id} | ${escapeHtml(data.created_at)}<br>Customer: ${escapeHtml(data.customer_name)}${phoneLine}<br>Mode: ${data.payment_mode}</p><hr>
         ${data.items.map(i => `<p>${escapeHtml(i.name)} x ${Number(i.qty)} = ₹${Number(i.total).toFixed(2)}</p>`).join('')}<hr>
         <h3>Total: ₹${data.total_rupees.toFixed(2)}</h3>
-        ${data.payment_mode==='CASH' ? `<p>Cash: ₹${data.cash_received_rupees} | Change: ₹${data.change_rupees}</p>` : ''}
-        ${data.utr_ref ? `<p>UTR: ${data.utr_ref}</p>` : ''}
+        ${data.payment_mode === 'CASH' ? `<p>Cash: ₹${data.cash_received_rupees} | Change: ₹${data.change_rupees}</p>` : ''}
+        ${data.utr_ref ? `<p>UTR: ${escapeHtml(data.utr_ref)}</p>` : ''}
         <p>Powered by Rmind — Thank you!</p>`;
       window.print();
       cart = [];
       renderCart();
       status.textContent = `Bill #${data.sale_id} saved! Stock updated.`;
-      // Keep products in memory — only refresh stocks, no full page reload
       refreshStocks();
     }
+
+    // Close scanner when Escape is pressed
+    document.addEventListener('keydown', function(event) {
+      if (event.key === 'Escape') {
+        const modal = document.getElementById('scannerModal');
+        if (modal && modal.style.display !== 'none') {
+          closeBarcodeScanner();
+        }
+      }
+    });
   </script>
 {% endblock %}
