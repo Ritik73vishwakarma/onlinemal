@@ -1,0 +1,23 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Python generated files
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Local databases and runtime data
+instance/*.db
+instance/*.sqlite
+instance/*.sqlite3
+
+# User uploads (store in persistent object storage in production)
+static/uploads/*
+!static/uploads/.gitkeep
+
+# Test and tooling artifacts
+.pytest_cache/
+.coverage
+htmlcov/

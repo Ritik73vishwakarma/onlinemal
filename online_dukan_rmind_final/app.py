@@ -6,6 +6,7 @@ import re
 import hmac
 import secrets
 import hashlib
+import math
 import urllib.parse
 from datetime import datetime, timedelta
 from functools import wraps
@@ -205,8 +206,8 @@ def register():
         if not all([shop_name, name, email, password]):
             flash('Saari fields bharna zaroori hai.', 'error')
             return render_template('register.html'), 400
-        if len(password) < 6:
-            flash('Password kam se kam 6 characters ka hona chahiye.', 'error')
+        if len(password) < 10:
+            flash('Password kam se kam 10 characters ka hona chahiye.', 'error')
             return render_template('register.html'), 400
         if User.query.filter_by(email=email).first():
             flash('Yeh email pehle se registered hai. Login karein.', 'error')
@@ -289,7 +290,7 @@ def login():
 def forgot_password():
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
-        flash(f'Password reset request receive ho gayi ({email}). Agar aap Staff hain to apna Shop Owner se /staff page par password reset karwayein, aur Owner Super Admin se reset karwa sakte hain.', 'success')
+        flash('Self-service password reset abhi configured nahi hai. Staff apne Shop Owner se aur Owner Super Admin se sampark karein.', 'error')
         return redirect(url_for('login'))
     return render_template('forgot_password.html')
 
@@ -358,7 +359,12 @@ def generate_upi_uri(user):
     # Server-side amount locking from real DB prices
     data = request.get_json() or {}
     items = data.get('items') or []
-    discount_rupees = float(data.get('discount_rupees') or 0)
+    try:
+        discount_rupees = float(data.get('discount_rupees') or 0)
+        if not math.isfinite(discount_rupees) or discount_rupees < 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid discount amount.'}), 400
     if not items:
         return jsonify({'error': 'Cart khali hai.'}), 400
     shop = db.session.get(Shop, user.shop_id)
@@ -376,8 +382,12 @@ def generate_upi_uri(user):
             subtotal_paise += p.price_paise * qty
 
     gst_paise = int(round(subtotal_paise * ((shop.gst_percent or 0) / 100.0)))
-    disc_paise = int(round(max(0, discount_rupees) * 100))
-    total_paise = max(100, subtotal_paise + gst_paise - disc_paise)
+    disc_paise = int(round(discount_rupees * 100))
+    if disc_paise > subtotal_paise + gst_paise:
+        return jsonify({'error': 'Discount bill amount se zyada nahi ho sakta.'}), 400
+    total_paise = subtotal_paise + gst_paise - disc_paise
+    if total_paise <= 0:
+        return jsonify({'error': 'UPI QR ke liye bill amount zero nahi ho sakta.'}), 400
     amount_str = f"{total_paise / 100:.2f}"
 
     params = {
@@ -415,7 +425,11 @@ def pos_checkout(user):
     items = data.get('items') or []
     payment_mode = (data.get('payment_mode') or 'CASH').upper()
     if payment_mode not in ('CASH', 'UPI', 'UDHAAR'):
-        payment_mode = 'CASH'
+        return jsonify({'error': 'Invalid payment mode.'}), 400
+    # A static UPI QR and a user-entered UTR do not prove that money was received.
+    # Do not create a Paid sale until a verified payment provider flow is integrated.
+    if payment_mode == 'UPI':
+        return jsonify({'error': 'UPI checkout abhi disabled hai: QR/UTR se payment verify nahi hota. Verified payment integration ke baad enable hoga. Filhaal CASH ya UDHAAR use karein.'}), 409
     utr_ref = (data.get('utr_ref') or '').strip()[:64]
     customer_name = ((data.get('customer_name') or '').strip() or 'Walk-in Customer')[:100]
     customer_phone = ((data.get('customer_phone') or '').strip() or None)
@@ -426,6 +440,8 @@ def pos_checkout(user):
         discount_rupees = max(0.0, float(data.get('discount_rupees') or 0))
     except (TypeError, ValueError):
         return jsonify({'error': 'Invalid amount values.'}), 400
+    if not math.isfinite(cash_received_rupees) or not math.isfinite(discount_rupees):
+        return jsonify({'error': 'Amount must be a finite number.'}), 400
 
     if not items:
         return jsonify({'error': 'Cart khali hai.'}), 400
@@ -483,10 +499,20 @@ def pos_checkout(user):
             verified_items.append((p, qty, line_total))
 
         gst_paise = int(round(subtotal_paise * ((shop.gst_percent or 0) / 100.0)))
-        disc_paise = int(round(max(0, discount_rupees) * 100))
-        total_paise = max(0, subtotal_paise + gst_paise - disc_paise)
+        if discount_rupees < 0 or cash_received_rupees < 0:
+            db.session.rollback()
+            return jsonify({'error': 'Amount negative nahi ho sakta.'}), 400
+        disc_paise = int(round(discount_rupees * 100))
+        gross_paise = subtotal_paise + gst_paise
+        if disc_paise > gross_paise:
+            db.session.rollback()
+            return jsonify({'error': 'Discount bill amount se zyada nahi ho sakta.'}), 400
+        total_paise = gross_paise - disc_paise
 
         cash_rec_paise = int(round(cash_received_rupees * 100)) if payment_mode == 'CASH' else total_paise
+        if payment_mode == 'CASH' and cash_rec_paise < total_paise:
+            db.session.rollback()
+            return jsonify({'error': 'Cash received bill total se kam hai.'}), 400
         change_paise = max(0, cash_rec_paise - total_paise) if payment_mode == 'CASH' else 0
 
         cust_obj = None
