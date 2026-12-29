@@ -104,53 +104,77 @@
     <script>
       let selectedPlanId = null;
 
+      function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        return meta ? meta.content : '{{ csrf_token() }}';
+      }
+
       async function applyCoupon() {
-        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const csrf = getCsrfToken();
         const code = document.getElementById('couponInput').value.trim();
         const msg = document.getElementById('couponMsg');
-        const res = await fetch('/api/coupon/preview', {
-          method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
-          body: JSON.stringify({plan_id: selectedPlanId || 'semi_499', coupon_code: code})
-        });
-        const d = await res.json();
-        msg.style.color = d.valid ? '#10b981' : '#ef4444';
-        msg.textContent = d.valid ? `Coupon applied! ${d.discount_percent}% off (Payable: ₹${d.final_rupees})` : (d.error || 'Invalid coupon');
-        if (d.valid && selectedPlanId) openUpiModal(selectedPlanId);
+        try {
+          const res = await fetch('/api/coupon/preview', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+            body: JSON.stringify({plan_id: selectedPlanId || 'semi_499', coupon_code: code})
+          });
+          const d = await res.json();
+          msg.style.color = d.valid ? '#10b981' : '#ef4444';
+          msg.textContent = d.valid ? `Coupon applied! ${d.discount_percent}% off (Payable: ₹${d.final_rupees})` : (d.error || 'Invalid coupon');
+          if (d.valid && selectedPlanId) openUpiModal(selectedPlanId);
+        } catch (err) {
+          msg.style.color = '#ef4444';
+          msg.textContent = 'Coupon check error: ' + err.message;
+        }
       }
 
       async function openUpiModal(planId) {
         selectedPlanId = planId;
-        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const csrf = getCsrfToken();
         const coupon = document.getElementById('couponInput').value.trim();
         const status = document.getElementById('subStatus');
         status.style.color = '#38bdf8';
         status.textContent = 'UPI QR generate ho raha hai...';
 
-        const res = await fetch('/api/subscription/upi-qr', {
-          method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
-          body: JSON.stringify({plan_id: planId, coupon_code: coupon})
-        });
-        const data = await res.json();
-        if (!res.ok) {
+        try {
+          const res = await fetch('/api/subscription/upi-qr', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+            body: JSON.stringify({plan_id: planId, coupon_code: coupon})
+          });
+          const text = await res.text();
+          let data = {};
+          try { data = JSON.parse(text); } catch (e) {}
+          if (!res.ok) {
+            status.style.color = '#ef4444';
+            status.textContent = data.error || `UPI QR generate nahi ho saka (${res.status}).`;
+            return;
+          }
+          document.getElementById('upiAmountText').textContent = `₹${data.amount_str}`;
+          document.getElementById('upiQrImg').src = data.qr_url;
+          document.getElementById('upiIdText').textContent = data.upi_id;
+          document.getElementById('upiAppLink').href = data.upi_uri;
+          document.getElementById('upiPayBox').style.display = 'block';
+          status.textContent = '';
+        } catch (err) {
           status.style.color = '#ef4444';
-          status.textContent = data.error || 'UPI QR generate nahi ho saka.';
-          return;
+          status.textContent = 'Network/JS Error: ' + err.message;
         }
-        document.getElementById('upiAmountText').textContent = `₹${data.amount_str}`;
-        document.getElementById('upiQrImg').src = data.qr_url;
-        document.getElementById('upiIdText').textContent = data.upi_id;
-        document.getElementById('upiAppLink').href = data.upi_uri;
-        document.getElementById('upiPayBox').style.display = 'block';
-        status.textContent = '';
       }
 
       async function submitManualPayment() {
-        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const csrf = getCsrfToken();
         const coupon = document.getElementById('couponInput').value.trim();
         const payerName = document.getElementById('payerNameInput').value.trim();
         const utr = document.getElementById('utrInput').value.trim();
         const status = document.getElementById('subStatus');
-        if (!selectedPlanId) { status.textContent = 'Pehle koi plan select karein.'; return; }
+
+        if (!selectedPlanId) {
+          status.style.color = '#ef4444';
+          status.textContent = 'Pehle koi plan select karein.';
+          return;
+        }
         if (payerName.length < 2) {
           status.style.color = '#ef4444';
           status.textContent = 'Jis naam se payment ki hai wo naam daalein.';
@@ -161,21 +185,42 @@
           status.textContent = 'Valid UTR / Reference number daalein (kam se kam 6 characters).';
           return;
         }
+
         status.style.color = '#38bdf8';
         status.textContent = 'Payment proof submit ho raha hai...';
-        const res = await fetch('/api/subscription/manual-submit', {
-          method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
-          body: JSON.stringify({plan_id: selectedPlanId, coupon_code: coupon, payer_name: payerName, utr_ref: utr})
-        });
-        const data = await res.json();
-        if (!res.ok) {
+
+        try {
+          const res = await fetch('/api/subscription/manual-submit', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRFToken': csrf
+            },
+            body: JSON.stringify({
+              plan_id: selectedPlanId,
+              coupon_code: coupon,
+              payer_name: payerName,
+              utr_ref: utr
+            })
+          });
+
+          const text = await res.text();
+          let data = {};
+          try { data = JSON.parse(text); } catch (e) {}
+
+          if (!res.ok) {
+            status.style.color = '#ef4444';
+            status.textContent = data.error || `Server Error (${res.status}). Render logs check karein.`;
+            return;
+          }
+
+          status.style.color = '#10b981';
+          status.textContent = data.message || 'Payment proof submit ho gaya! Admin verify karte hi plan active ho jayega.';
+          setTimeout(() => location.reload(), 1500);
+        } catch (err) {
           status.style.color = '#ef4444';
-          status.textContent = data.error || 'Submission failed.';
-          return;
+          status.textContent = 'Network/JS Error: ' + err.message;
         }
-        status.style.color = '#10b981';
-        status.textContent = data.message || 'Payment proof submit ho gaya! Admin verify karte hi plan active ho jayega.';
-        setTimeout(() => location.reload(), 1500);
       }
     </script>
     {% endif %}
