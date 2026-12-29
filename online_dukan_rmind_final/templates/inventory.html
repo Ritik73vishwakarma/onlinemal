@@ -221,10 +221,8 @@
             const value = result.getText().trim();
             if (value) {
               document.getElementById('fBarcode').value = value;
-              document.getElementById('invSearch').value = value;
-              filterInventory();
               invBeep();
-              status.textContent = 'Scan successful: ' + value + ' — product details manually fill karein.';
+              status.textContent = 'Scan successful: ' + value + ' — ab product name, category, price aur stock manually bharein.';
               closeInvScanner();
               document.getElementById('fName').focus();
             }
