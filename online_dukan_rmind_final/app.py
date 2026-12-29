@@ -53,7 +53,7 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
     'pool_timeout': 30,
 }
 app.config['UPLOAD_FOLDER'] = os.path.join(app.root_path, 'static', 'uploads')
-app.config['MAX_CONTENT_LENGTH'] = 3 * 1024 * 1024  # 3 MB
+app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 3 MB
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_SECURE'] = os.getenv('FLASK_ENV', '').lower() == 'production' or os.getenv('SESSION_COOKIE_SECURE', '').lower() in ('1', 'true', 'yes')
@@ -241,6 +241,10 @@ def inject_globals():
 @app.errorhandler(CSRFError)
 def handle_csrf_error(e):
     flash('Session expire ho gaya hai, please page refresh karke dobara try karein.', 'error')
+    return redirect(request.referrer or url_for('register'))
+@app.errorhandler(413)
+def handle_large_file(e):
+    flash('Photo bahut badi hai! Kripya 10 MB se chhoti photo upload karein.', 'error')
     return redirect(request.referrer or url_for('register'))
 
 # ===== SEO ROUTES =====
