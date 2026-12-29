@@ -18,7 +18,14 @@
       <input type="hidden" name="product_id" id="formProductId" value="">
       <div><label>Product Name</label><input name="name" id="fName" required></div>
       <div><label>Category</label><input name="category" id="fCategory" value="Grocery"></div>
-      <div><label>Barcode</label><input name="barcode" id="fBarcode"></div>
+      <div>
+        <label>Barcode / QR Code</label>
+        <div style="display:flex;gap:8px;">
+          <input name="barcode" id="fBarcode" style="flex:1;" placeholder="Scan or type code">
+          <button type="button" class="btn-gradient btn-sm" onclick="openInvScanner()">📷 Scan</button>
+        </div>
+        <small style="color:var(--muted);">Scan code, then manually enter product name, price and stock.</small>
+      </div>
       <div><label>Cost Price (₹)</label><input type="number" step="0.01" name="cost" id="fCost" value="0" min="0"></div>
       <div><label>Selling Price (₹)</label><input type="number" step="0.01" name="price" id="fPrice" required min="0"></div>
       <div><label>Stock</label><input type="number" name="stock" id="fStock" value="10" required min="0"></div>
@@ -92,16 +99,18 @@
   <div id="invScannerModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;align-items:center;justify-content:center;padding:16px;">
     <div style="background:var(--panel,#1e293b);border:1px solid var(--border,#334155);border-radius:16px;padding:16px;max-width:420px;width:100%;">
       <h3 style="margin:0 0 8px;">Inventory Barcode Scan</h3>
-      <p style="color:var(--muted);font-size:0.88rem;margin:0 0 10px;">Camera se scan karein, ya hardware scanner se search box me code aa jayega.</p>
+      <p style="color:var(--muted);font-size:0.88rem;margin:0 0 10px;">Barcode ya QR ko camera ke saamne rakhein. Scan hote hi code Barcode field mein bhar jayega aur beep sunai degi.</p>
       <video id="invScanVideo" autoplay playsinline muted style="width:100%;border-radius:12px;background:#000;max-height:280px;"></video>
+      <button type="button" class="btn-gradient btn-sm" id="invTorchBtn" onclick="toggleInvTorch()" disabled>🔦 Flashlight</button>
       <p id="invScanStatus" style="margin:8px 0;font-size:0.85rem;color:var(--cyan);"></p>
       <div style="display:flex;gap:8px;">
-        <button type="button" class="btn-gradient" style="flex:1;" onclick="focusInvHardware()">Hardware Scanner Focus</button>
+        <button type="button" class="btn-gradient" style="flex:1;" onclick="focusInvHardware()">Manual Scanner</button>
         <button type="button" class="btn-danger" style="flex:1;" onclick="closeInvScanner()">Close</button>
       </div>
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/index.min.js"></script>
   <script>
     function filterInventory() {
       const q = (document.getElementById('invSearch').value || '').trim().toLowerCase();
@@ -143,69 +152,126 @@
     }
 
     let invStream = null;
-    let invTimer = null;
+    let invReader = null;
+    let invTorchOn = false;
+    let invAudio = null;
+    let invScanLocked = false;
+
+    function invBeep() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        invAudio = invAudio || new Ctx();
+        if (invAudio.state === 'suspended') invAudio.resume();
+        const osc = invAudio.createOscillator();
+        const gain = invAudio.createGain();
+        osc.type = 'sine'; osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, invAudio.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.18, invAudio.currentTime + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, invAudio.currentTime + 0.16);
+        osc.connect(gain); gain.connect(invAudio.destination);
+        osc.start(); osc.stop(invAudio.currentTime + 0.17);
+      } catch (e) {}
+    }
 
     async function openInvScanner() {
       const modal = document.getElementById('invScannerModal');
       const status = document.getElementById('invScanStatus');
       modal.style.display = 'flex';
-      status.textContent = 'Camera start ho rahi hai...';
+      invScanLocked = false;
+      status.textContent = 'Camera permission maangi ja rahi hai...';
+      if (!window.isSecureContext) {
+        status.textContent = 'Camera browser security ki wajah se block hai. HTTPS ya localhost par kholein; plain HTTP par camera access browser allow nahi karta.';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = 'Is browser mein camera API available nahi. Manual barcode scanner use karein.';
+        return;
+      }
       try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          status.textContent = 'Camera support nahi. Hardware scanner use karein.';
-          return;
-        }
         invStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false
         });
         const video = document.getElementById('invScanVideo');
         video.srcObject = invStream;
         await video.play();
-        status.textContent = 'Barcode camera ke saamne rakhein...';
-        if (!('BarcodeDetector' in window)) {
-          status.textContent = 'Live detect support nahi. Hardware scanner Focus use karein.';
+        const track = invStream.getVideoTracks()[0];
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        const torch = document.getElementById('invTorchBtn');
+        torch.disabled = !caps.torch;
+        torch.textContent = caps.torch ? '🔦 Flashlight ON/OFF' : 'Flashlight not supported';
+        status.textContent = 'Barcode ya QR ko camera ke saamne rakhein...';
+        if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
+          status.textContent = 'Scanner library load nahi hui. Internet connection check karke page reload karein.';
           return;
         }
-        const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'qr_code', 'upc_a', 'upc_e'] });
-        const tick = async () => {
-          if (!invStream) return;
-          try {
-            const codes = await detector.detect(video);
-            if (codes && codes.length) {
-              const value = (codes[0].rawValue || '').trim();
-              if (value) {
-                document.getElementById('invSearch').value = value;
-                filterInventory();
-                closeInvScanner();
-                return;
-              }
+        invReader = new window.ZXingBrowser.BrowserMultiFormatReader();
+        invReader.decodeFromVideoElement(video, (result, err) => {
+          if (result && !invScanLocked) {
+            invScanLocked = true;
+            const value = result.getText().trim();
+            if (value) {
+              document.getElementById('fBarcode').value = value;
+              document.getElementById('invSearch').value = value;
+              filterInventory();
+              invBeep();
+              status.textContent = 'Scan successful: ' + value + ' — product details manually fill karein.';
+              closeInvScanner();
+              document.getElementById('fName').focus();
             }
-          } catch (e) {}
-          invTimer = setTimeout(tick, 400);
-        };
-        tick();
+          }
+        });
       } catch (err) {
-        status.textContent = 'Camera permission nahi mili. Hardware scanner Focus dabayein.';
+        status.textContent = err && err.name === 'NotAllowedError'
+          ? 'Camera permission deny hui. Browser settings mein camera allow karein.'
+          : 'Camera start nahi ho paya. Manual barcode scanner use karein.';
+      }
+    }
+
+    async function toggleInvTorch() {
+      if (!invStream) return;
+      const track = invStream.getVideoTracks()[0];
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (!caps.torch) {
+        document.getElementById('invScanStatus').textContent = 'Is device/browser ka camera flashlight control support nahi karta.';
+        return;
+      }
+      try {
+        invTorchOn = !invTorchOn;
+        await track.applyConstraints({ advanced: [{ torch: invTorchOn }] });
+        document.getElementById('invTorchBtn').textContent = invTorchOn ? '🔦 Flashlight OFF' : '🔦 Flashlight ON';
+      } catch (e) {
+        invTorchOn = false;
+        document.getElementById('invScanStatus').textContent = 'Flashlight control is device par available nahi.';
       }
     }
 
     function focusInvHardware() {
       closeInvScanner();
-      const input = document.getElementById('invSearch');
-      input.focus();
-      input.select();
+      const input = document.getElementById('fBarcode');
+      input.focus(); input.select();
+      document.getElementById('invScanStatus').textContent = 'Barcode field mein hardware scanner se code enter karein.';
     }
 
     function closeInvScanner() {
-      if (invTimer) { clearTimeout(invTimer); invTimer = null; }
+      if (invReader && invReader.reset) { try { invReader.reset(); } catch (e) {} }
+      invReader = null;
       if (invStream) {
         invStream.getTracks().forEach(t => t.stop());
         invStream = null;
       }
+      invTorchOn = false;
       const video = document.getElementById('invScanVideo');
       if (video) video.srcObject = null;
+      const torch = document.getElementById('invTorchBtn');
+      if (torch) { torch.disabled = true; torch.textContent = '🔦 Flashlight'; }
       document.getElementById('invScannerModal').style.display = 'none';
     }
+
+    document.getElementById('invScanVideo').addEventListener('loadedmetadata', () => {
+      document.getElementById('invScanVideo').play().catch(() => {});
+    });
+
   </script>
 {% endblock %}
