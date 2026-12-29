@@ -3,7 +3,13 @@
 {% block content %}
   <div class="page-header">
     <h1>Settings & Subscription</h1>
-    {% if shop %}<span class="badge green">10-Day Free Trial ({{ days_left }} Days Left)</span>{% endif %}
+    {% if shop %}
+      {% if shop.subscription_active_until and shop.subscription_active_until > current_time %}
+        <span class="badge green">Active Plan until {{ shop.subscription_active_until.strftime('%d %b %Y') }}</span>
+      {% else %}
+        <span class="badge green">10-Day Free Trial ({{ days_left }} Days Left)</span>
+      {% endif %}
+    {% endif %}
   </div>
 
   <div class="settings-grid">
@@ -35,10 +41,10 @@
 
     {% if user.role == 'OWNER' %}
     <div class="card purple-border">
-      <h3 style="margin-top:0;">Subscription Plans (Razorpay Secure)</h3>
+      <h3 style="margin-top:0;">Subscription Plans (Direct UPI • Zero Fee)</h3>
       <div style="display:flex;gap:8px;margin-bottom:8px;">
         <input id="couponInput" placeholder="Enter Coupon Code (e.g. RMIND20)">
-        <button class="btn-outline" onclick="applyCoupon()">Apply</button>
+        <button class="btn-outline" type="button" onclick="applyCoupon()">Apply</button>
       </div>
       <small id="couponMsg" style="color:var(--green);"></small>
 
@@ -47,55 +53,129 @@
           <small style="color:var(--cyan);font-weight:700;">MONTHLY</small>
           <h2 style="margin:6px 0;">₹199 <small style="font-size:0.85rem;color:var(--muted);">/ 1 Month</small></h2>
           <p style="font-size:0.85rem;color:var(--muted);">Unlimited Bills • Live UPI QR • Staff Roles</p>
-          <button class="btn-gradient" style="width:100%;" onclick="buyPlan('monthly_199')">Subscribe Now</button>
+          <button class="btn-gradient" style="width:100%;" type="button" onclick="openUpiModal('monthly_199')">Pay via UPI QR</button>
         </div>
         <div class="plan-card popular">
           <small style="color:var(--pink);font-weight:700;">BEST VALUE • SAVE 58%</small>
           <h2 style="margin:6px 0;">₹499 <small style="font-size:0.85rem;color:var(--muted);">/ 6 Months</small></h2>
           <p style="font-size:0.85rem;color:var(--muted);">All Features • Priority Support • GST Ready</p>
-          <button class="btn-gradient" style="width:100%;" onclick="buyPlan('semi_499')">Subscribe Now</button>
+          <button class="btn-gradient" style="width:100%;" type="button" onclick="openUpiModal('semi_499')">Pay via UPI QR</button>
         </div>
       </div>
-      <p id="subStatus" style="margin-top:12px;color:var(--cyan);"></p>
+
+      <!-- Direct UPI QR & Payer Name + UTR Proof Box -->
+      <div id="upiPayBox" style="display:none;margin-top:16px;padding:16px;border-radius:12px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.35);">
+        <h4 style="margin:0 0 8px;color:var(--cyan);">Step 1: Scan & Pay <span id="upiAmountText"></span></h4>
+        <div style="text-align:center;margin:10px 0;">
+          <img id="upiQrImg" src="" alt="UPI QR Code" style="width:190px;height:190px;border-radius:10px;background:#fff;padding:6px;">
+          <p style="margin:8px 0 2px;font-size:0.85rem;color:var(--muted);">UPI ID: <strong id="upiIdText" style="color:#fff;"></strong></p>
+          <a id="upiAppLink" href="#" class="btn-outline" style="display:inline-block;margin-top:6px;font-size:0.82rem;padding:6px 12px;">Open UPI App (PhonePe / GPay / Paytm)</a>
+        </div>
+
+        <h4 style="margin:14px 0 6px;color:var(--cyan);">Step 2: Enter Payment Details</h4>
+        <p style="margin:0 0 8px;font-size:0.82rem;color:var(--muted);">Payment karne wale ka naam (UPI app ke hisaab se) aur 12-digit UTR number daal kar submit karein. Admin verify karte hi plan active ho jayega.</p>
+        <input id="payerNameInput" type="text" maxlength="100" placeholder="Jis naam se pay kiya (e.g. Rahul Verma)" style="margin-bottom:8px;">
+        <input id="utrInput" type="text" maxlength="32" placeholder="12-digit UTR / Reference No. (e.g. 436281920341)" style="margin-bottom:10px;">
+        <button class="btn-gradient" type="button" style="width:100%;" onclick="submitManualPayment()">Submit Payment Proof</button>
+      </div>
+
+      <p id="subStatus" style="margin-top:12px;color:var(--cyan);font-size:0.9rem;"></p>
+
+      {% if my_payments %}
+      <div style="margin-top:16px;">
+        <h4 style="margin:0 0 8px;color:var(--muted);">Your Recent Payment Requests</h4>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          {% for pay in my_payments %}
+          <div style="padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.04);display:flex;justify-content:space-between;align-items:center;font-size:0.85rem;">
+            <div>
+              <strong>{{ plans[pay.plan_id].display if pay.plan_id in plans else pay.plan_id }}</strong>
+              <div style="color:var(--muted);font-size:0.78rem;">₹{{ '%.2f'|format(pay.amount_paise / 100) }} • By: {{ pay.payer_name or 'N/A' }} • UTR: {{ pay.utr_ref or 'N/A' }}</div>
+            </div>
+            <span class="badge {% if pay.status in ('approved','paid') %}green{% elif pay.status == 'rejected' %}red{% else %}yellow{% endif %}">
+              {{ pay.status|upper }}
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
     </div>
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
     <script>
+      let selectedPlanId = null;
+
       async function applyCoupon() {
         const csrf = document.querySelector('meta[name="csrf-token"]').content;
         const code = document.getElementById('couponInput').value.trim();
         const msg = document.getElementById('couponMsg');
         const res = await fetch('/api/coupon/preview', {
           method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
-          body: JSON.stringify({plan_id:'semi_499', coupon_code:code})
+          body: JSON.stringify({plan_id: selectedPlanId || 'semi_499', coupon_code: code})
         });
         const d = await res.json();
         msg.style.color = d.valid ? '#10b981' : '#ef4444';
-        msg.textContent = d.valid ? `Coupon applied! ${d.discount_percent}% off (6-Mo: ₹${d.final_rupees})` : (d.error || 'Invalid coupon');
+        msg.textContent = d.valid ? `Coupon applied! ${d.discount_percent}% off (Payable: ₹${d.final_rupees})` : (d.error || 'Invalid coupon');
+        if (d.valid && selectedPlanId) openUpiModal(selectedPlanId);
       }
-      async function buyPlan(planId) {
+
+      async function openUpiModal(planId) {
+        selectedPlanId = planId;
         const csrf = document.querySelector('meta[name="csrf-token"]').content;
         const coupon = document.getElementById('couponInput').value.trim();
         const status = document.getElementById('subStatus');
-        const res = await fetch('/api/subscription/create-order', {
+        status.style.color = '#38bdf8';
+        status.textContent = 'UPI QR generate ho raha hai...';
+
+        const res = await fetch('/api/subscription/upi-qr', {
           method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
-          body: JSON.stringify({plan_id:planId, coupon_code:coupon})
+          body: JSON.stringify({plan_id: planId, coupon_code: coupon})
         });
         const data = await res.json();
-        if (!res.ok) { status.textContent = data.error || 'Error creating order'; return; }
-        const rzp = new Razorpay({
-          key: data.key_id, amount: data.amount, currency: data.currency,
-          name: 'Online Dukan by Rmind', order_id: data.order_id,
-          handler: async function (resp) {
-            const v = await fetch('/api/subscription/verify', {
-              method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
-              body: JSON.stringify(resp)
-            });
-            const vd = await v.json();
-            status.textContent = vd.ok ? 'Subscription active! Reloading...' : (vd.error || 'Verification failed');
-            if (vd.ok) setTimeout(() => location.reload(), 1200);
-          }
+        if (!res.ok) {
+          status.style.color = '#ef4444';
+          status.textContent = data.error || 'UPI QR generate nahi ho saka.';
+          return;
+        }
+        document.getElementById('upiAmountText').textContent = `₹${data.amount_str}`;
+        document.getElementById('upiQrImg').src = data.qr_url;
+        document.getElementById('upiIdText').textContent = data.upi_id;
+        document.getElementById('upiAppLink').href = data.upi_uri;
+        document.getElementById('upiPayBox').style.display = 'block';
+        status.textContent = '';
+      }
+
+      async function submitManualPayment() {
+        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const coupon = document.getElementById('couponInput').value.trim();
+        const payerName = document.getElementById('payerNameInput').value.trim();
+        const utr = document.getElementById('utrInput').value.trim();
+        const status = document.getElementById('subStatus');
+        if (!selectedPlanId) { status.textContent = 'Pehle koi plan select karein.'; return; }
+        if (payerName.length < 2) {
+          status.style.color = '#ef4444';
+          status.textContent = 'Jis naam se payment ki hai wo naam daalein.';
+          return;
+        }
+        if (utr.length < 6) {
+          status.style.color = '#ef4444';
+          status.textContent = 'Valid UTR / Reference number daalein (kam se kam 6 characters).';
+          return;
+        }
+        status.style.color = '#38bdf8';
+        status.textContent = 'Payment proof submit ho raha hai...';
+        const res = await fetch('/api/subscription/manual-submit', {
+          method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
+          body: JSON.stringify({plan_id: selectedPlanId, coupon_code: coupon, payer_name: payerName, utr_ref: utr})
         });
-        rzp.open();
+        const data = await res.json();
+        if (!res.ok) {
+          status.style.color = '#ef4444';
+          status.textContent = data.error || 'Submission failed.';
+          return;
+        }
+        status.style.color = '#10b981';
+        status.textContent = data.message || 'Payment proof submit ho gaya! Admin verify karte hi plan active ho jayega.';
+        setTimeout(() => location.reload(), 1500);
       }
     </script>
     {% endif %}
