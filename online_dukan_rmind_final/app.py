@@ -380,6 +380,7 @@ def register():
 
         session['user_id'] = user.id
         session['reg_slip_user_id'] = user.id
+        session['reg_once_pwd'] = password
         flash('Registration successful! Aapka 10-day free trial shuru ho gaya hai.', 'success')
         return redirect(url_for('registration_slip'))
 
@@ -395,7 +396,7 @@ def registration_slip():
         return redirect(url_for('login'))
     if session.get('user_id') and int(session.get('user_id')) != int(user.id):
         return redirect(url_for('dashboard'))
-    once_pwd = None
+    once_pwd = session.pop('reg_once_pwd', None)
     shop = db.session.get(Shop, user.shop_id) if user.shop_id else None
     return render_template(
         'registration_slip.html',
