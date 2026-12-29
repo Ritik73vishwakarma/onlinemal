@@ -110,10 +110,17 @@
 
   <!-- ===== REGISTERED SHOP OWNERS ===== -->
   <div class="card">
-    <h3>Registered Shop Owners (Backup Password Reset)</h3>
+    <h3>Registered Shop Owners (Backup Password Reset & Delete)</h3>
     <div style="overflow-x:auto;">
       <table>
-        <tr><th>Name & Shop</th><th>Phone</th><th>Email</th><th>Plan Valid Until</th><th>Reset Password</th></tr>
+        <tr>
+          <th>Name & Shop</th>
+          <th>Phone</th>
+          <th>Email</th>
+          <th>Plan Valid Until</th>
+          <th>Reset Password</th>
+          <th>Action</th>
+        </tr>
         {% for o in owners %}
         <tr>
           <td>
@@ -140,6 +147,14 @@
               <input type="hidden" name="user_id" value="{{ o.id }}">
               <input type="password" name="new_password" placeholder="New password" minlength="6" style="width:150px;" required>
               <button class="btn-outline btn-sm" type="submit">Reset</button>
+            </form>
+          </td>
+          <td>
+            <form method="POST" style="display:inline;" onsubmit="return confirm('Kya aap sure hain? Isse {{ o.email }} aur iski poori shop ka saara data permanently delete ho jayega!')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="delete_owner">
+              <input type="hidden" name="user_id" value="{{ o.id }}">
+              <button class="btn-outline btn-sm" type="submit" style="border-color:#ef4444;color:#ef4444;">Delete</button>
             </form>
           </td>
         </tr>
