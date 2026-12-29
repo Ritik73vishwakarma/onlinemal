@@ -124,6 +124,7 @@ def upload_image(photo_file, prefix='img'):
         return None
     photo_file.save(save_path)
     return f"/static/uploads/{fname}"
+
 def send_otp_email(to_email: str, otp_code: str, purpose: str = 'Verification') -> bool:
     if BREVO_API_KEY and MAIL_USERNAME:
         url = 'https://api.brevo.com/v3/smtp/email'
@@ -169,7 +170,6 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = 'Verification') 
         server.login(MAIL_USERNAME, MAIL_APP_PASSWORD)
         server.sendmail(MAIL_USERNAME, to_email, msg.as_string())
     return True
-
 
 def get_razorpay_client():
     if razorpay and RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET and not RAZORPAY_KEY_ID.startswith('rzp_test_XXXX'):
@@ -304,8 +304,8 @@ def register_send_otp():
         return jsonify({'error': 'Valid email address daalein.'}), 400
     if User.query.filter_by(email=email).first():
         return jsonify({'error': 'Yeh email pehle se registered hai. Login karein.'}), 409
-    if not MAIL_USERNAME or not MAIL_APP_PASSWORD:
-        return jsonify({'error': 'Email OTP service configured nahi hai (MAIL_USERNAME / MAIL_APP_PASSWORD missing).'}), 503
+    if not (BREVO_API_KEY and MAIL_USERNAME) and not (MAIL_USERNAME and MAIL_APP_PASSWORD):
+        return jsonify({'error': 'Email OTP service configured nahi hai (BREVO_API_KEY / MAIL_USERNAME missing).'}), 503
 
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     expires_at = datetime.utcnow() + timedelta(minutes=10)
@@ -432,7 +432,7 @@ def forgot_password():
             if not user:
                 flash('Yeh email hamare system mein registered nahi hai.', 'error')
                 return render_template('forgot_password.html', step='email')
-            if not MAIL_USERNAME or not MAIL_APP_PASSWORD:
+            if not (BREVO_API_KEY and MAIL_USERNAME) and not (MAIL_USERNAME and MAIL_APP_PASSWORD):
                 flash('Email OTP service abhi configured nahi hai. Admin se sampark karein.', 'error')
                 return render_template('forgot_password.html', step='email')
 
@@ -1201,10 +1201,10 @@ def manage_coupons(user):
                 db.session.commit()
                 flash(f'{u.email} ka password reset ho gaya.', 'success')
             return redirect(url_for('manage_coupons'))
-            
-            if action == 'delete_owner':
-                uid = int(request.form.get('user_id', 0))
-                u = db.session.get(User, uid)
+
+        if action == 'delete_owner':
+            uid = int(request.form.get('user_id', 0))
+            u = db.session.get(User, uid)
             if not u or u.role == 'SUPER_ADMIN':
                 flash('Invalid user ya Super Admin delete nahi ho sakta.', 'error')
                 return redirect(url_for('manage_coupons'))
