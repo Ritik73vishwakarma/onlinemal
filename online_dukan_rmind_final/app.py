@@ -1201,6 +1201,44 @@ def manage_coupons(user):
                 db.session.commit()
                 flash(f'{u.email} ka password reset ho gaya.', 'success')
             return redirect(url_for('manage_coupons'))
+            
+            if action == 'delete_owner':
+            uid = int(request.form.get('user_id', 0))
+            u = db.session.get(User, uid)
+            if not u or u.role == 'SUPER_ADMIN':
+                flash('Invalid user ya Super Admin delete nahi ho sakta.', 'error')
+                return redirect(url_for('manage_coupons'))
+            try:
+                shop_id = u.shop_id
+                user_email = u.email
+                if shop_id:
+                    # 1. Sale items & Sales delete
+                    sale_ids = [s.id for s in Sale.query.filter_by(shop_id=shop_id).all()]
+                    if sale_ids:
+                        SaleItem.query.filter(SaleItem.sale_id.in_(sale_ids)).delete(synchronize_session=False)
+                        Sale.query.filter_by(shop_id=shop_id).delete(synchronize_session=False)
+                    # 2. Payments, Customers, Products delete
+                    Payment.query.filter_by(shop_id=shop_id).delete(synchronize_session=False)
+                    Customer.query.filter_by(shop_id=shop_id).delete(synchronize_session=False)
+                    Product.query.filter_by(shop_id=shop_id).delete(synchronize_session=False)
+                    # 3. Us shop ke saare users (Owner + Staff) & OTPs delete
+                    shop_users = User.query.filter_by(shop_id=shop_id).all()
+                    for su in shop_users:
+                        PasswordResetOTP.query.filter_by(email=su.email).delete(synchronize_session=False)
+                        db.session.delete(su)
+                    # 4. Shop delete
+                    shop_obj = db.session.get(Shop, shop_id)
+                    if shop_obj:
+                        db.session.delete(shop_obj)
+                else:
+                    PasswordResetOTP.query.filter_by(email=u.email).delete(synchronize_session=False)
+                    db.session.delete(u)
+                db.session.commit()
+                flash(f'{user_email} aur unki poori shop ka data permanently delete ho gaya.', 'success')
+            except Exception as e:
+                db.session.rollback()
+                flash(f'Delete error: {str(e)}', 'error')
+            return redirect(url_for('manage_coupons'))
 
         code = request.form.get('code', '').strip().upper()
         discount_percent = int(request.form.get('discount_percent', 10))
