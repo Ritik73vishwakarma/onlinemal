@@ -115,6 +115,7 @@ class Payment(db.Model):
     razorpay_payment_id = db.Column(db.String(100), nullable=True)
     payment_method = db.Column(db.String(20), default='manual_upi')  # manual_upi, razorpay
     utr_ref = db.Column(db.String(64), nullable=True, index=True)
+    payer_name = db.Column(db.String(120), nullable=True)
     plan_id = db.Column(db.String(20), nullable=False)  # monthly_199 / semi_499
     amount_paise = db.Column(db.Integer, nullable=False)
     coupon_code = db.Column(db.String(32), nullable=True)
