@@ -83,7 +83,7 @@
 
       <div class="mode-tabs">
         <button class="mode-btn active" onclick="setMode('CASH', this)">CASH</button>
-        <button class="mode-btn" onclick="setMode('UPI', this)">UPI QR</button>
+        <button class="mode-btn" disabled title="Verified payment integration pending">UPI (Coming soon)</button>
         <button class="mode-btn" onclick="setMode('UDHAAR', this)">UDHAAR</button>
       </div>
 
@@ -97,7 +97,7 @@
         <small style="color:var(--cyan);display:block;margin-bottom:6px;">Scan to Pay Exact Bill Amount</small>
         <img id="upiQrImg" src="" alt="UPI QR" style="width:170px;height:170px;background:#fff;padding:6px;border-radius:10px;display:none;margin:0 auto;">
         <p id="upiInfo" style="margin:6px 0;font-size:0.85rem;color:var(--muted);"></p>
-        <input id="utrInput" placeholder="UTR / Ref ID (Optional, last 4-12 digits)" style="margin-top:6px;">
+        <p>UPI checkout is temporarily disabled until payment confirmation can be verified securely.</p>
       </div>
 
       <button class="btn-gradient" style="width:100%;margin-top:8px;" onclick="confirmCheckout()">Confirm Payment & Print Bill</button>
@@ -144,6 +144,10 @@
     document.querySelectorAll('.prod-card').forEach(el => {
       stockMap[el.dataset.id] = parseInt(el.dataset.stock || '0', 10);
     });
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    }
 
     function toggleBillExtra() {
       const sec = document.getElementById('billExtraSection');
@@ -367,7 +371,7 @@
         const lt = i.pricePaise * i.qty;
         subPaise += lt;
         return `<div class="cart-row">
-          <div><strong>${i.name}</strong><br><small>₹${(i.pricePaise/100).toFixed(2)}</small></div>
+          <div><strong>${escapeHtml(i.name)}</strong><br><small>₹${(i.pricePaise/100).toFixed(2)}</small></div>
           <div style="display:flex;align-items:center;gap:6px;">
             <button class="qty-btn" onclick="changeQty(${i.id},-1)">-</button>
             <span>${i.qty}</span>
@@ -457,10 +461,10 @@
       if (data.stock_updates) applyStockUpdates(data.stock_updates);
 
       const area = document.getElementById('printReceiptArea');
-      const phoneLine = data.customer_phone ? `<br>Phone: ${data.customer_phone}` : '';
-      area.innerHTML = `<h2>${data.shop_name}</h2>
-        <p>Bill #${data.sale_id} | ${data.created_at}<br>Customer: ${data.customer_name}${phoneLine}<br>Mode: ${data.payment_mode}</p><hr>
-        ${data.items.map(i => `<p>${i.name} x ${i.qty} = ₹${i.total.toFixed(2)}</p>`).join('')}<hr>
+      const phoneLine = data.customer_phone ? `<br>Phone: ${escapeHtml(data.customer_phone)}` : '';
+      area.innerHTML = `<h2>${escapeHtml(data.shop_name)}</h2>
+        <p>Bill #${data.sale_id} | ${escapeHtml(data.created_at)}<br>Customer: ${escapeHtml(data.customer_name)}${phoneLine}<br>Mode: ${data.payment_mode}</p><hr>
+        ${data.items.map(i => `<p>${escapeHtml(i.name)} x ${Number(i.qty)} = ₹${Number(i.total).toFixed(2)}</p>`).join('')}<hr>
         <h3>Total: ₹${data.total_rupees.toFixed(2)}</h3>
         ${data.payment_mode==='CASH' ? `<p>Cash: ₹${data.cash_received_rupees} | Change: ₹${data.change_rupees}</p>` : ''}
         ${data.utr_ref ? `<p>UTR: ${data.utr_ref}</p>` : ''}
