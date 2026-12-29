@@ -1203,8 +1203,8 @@ def manage_coupons(user):
             return redirect(url_for('manage_coupons'))
             
             if action == 'delete_owner':
-            uid = int(request.form.get('user_id', 0))
-            u = db.session.get(User, uid)
+                uid = int(request.form.get('user_id', 0))
+                u = db.session.get(User, uid)
             if not u or u.role == 'SUPER_ADMIN':
                 flash('Invalid user ya Super Admin delete nahi ho sakta.', 'error')
                 return redirect(url_for('manage_coupons'))
