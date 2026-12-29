@@ -1,4 +1,3 @@
-
 {% extends "base.html" %}
 {% block title %}Inventory Management — Online Dukan powered by Rmind{% endblock %}
 
@@ -6,7 +5,7 @@
 
 <div class="page-header">
   <h1>Inventory Management</h1>
-  <div style="display:flex;gap:10px;">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;">
     <span class="badge cyan">Total: {{ total_products }}</span>
     <span class="badge amber">Low Stock: {{ low_stock }}</span>
     <span class="badge" style="border-color:var(--red);color:#fca5a5;">
@@ -46,7 +45,7 @@
         <button
           type="button"
           class="btn-gradient btn-sm"
-          onclick="openInvScanner()"
+          onclick="openInvScanner('form')"
         >📷 Scan</button>
       </div>
       <small style="color:var(--muted);">
@@ -109,8 +108,8 @@
     <button
       type="button"
       class="btn-gradient btn-sm"
-      onclick="openInvScanner()"
-    >Scan</button>
+      onclick="openInvScanner('search')"
+    >📷 Scan</button>
   </div>
 
   <table>
@@ -231,8 +230,8 @@
     <h3 style="margin:0 0 8px;">Inventory Barcode Scanner</h3>
 
     <p style="color:var(--muted);font-size:0.88rem;margin:0 0 10px;">
-      Barcode ya QR code ko camera ke saamne rakhein.
-      Scan hote hi code Barcode field mein bhar jayega.
+      Barcode ya QR code ko back camera ke saamne rakhein.
+      Scan hote hi code automatically fill ho jayega.
     </p>
 
     <video
@@ -240,7 +239,7 @@
       autoplay
       playsinline
       muted
-      style="width:100%;border-radius:12px;background:#000;max-height:280px;"
+      style="width:100%;border-radius:12px;background:#000;max-height:280px;object-fit:cover;"
     ></video>
 
     <p
@@ -277,6 +276,7 @@ let invReader = null;
 let invControls = null;
 let invAudio = null;
 let invScanLocked = false;
+let invScanTarget = 'form'; // 'form' ya 'search'
 
 
 // Search inventory
@@ -397,42 +397,36 @@ function invBeep() {
 }
 
 
-// Open barcode scanner
+// Open barcode scanner (Back camera force + form/search target)
 
-async function openInvScanner() {
+async function openInvScanner(target = 'form') {
+
+  invScanTarget = target;
 
   const modal = document.getElementById('invScannerModal');
   const status = document.getElementById('invScanStatus');
   const video = document.getElementById('invScanVideo');
 
   modal.style.display = 'flex';
-
   invScanLocked = false;
-
   status.textContent = 'Scanner start ho raha hai...';
 
   if (!window.isSecureContext) {
-
-    status.textContent = 'Camera ke liye HTTPS zaroori hai.';
+    status.textContent = 'Camera ke liye HTTPS (ya localhost) zaroori hai.';
     return;
-
   }
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-
     status.textContent = 'Is browser mein camera access available nahi hai.';
     return;
-
   }
 
   if (
     !window.ZXingBrowser ||
     !window.ZXingBrowser.BrowserMultiFormatReader
   ) {
-
-    status.textContent = 'Scanner library load nahi hui. Page reload karein.';
+    status.textContent = 'Scanner library load nahi hui. Internet check karke reload karein.';
     return;
-
   }
 
   try {
@@ -443,11 +437,18 @@ async function openInvScanner() {
     }
 
     invReader = new window.ZXingBrowser.BrowserMultiFormatReader();
+    status.textContent = 'Back camera start ho raha hai...';
 
-    status.textContent = 'Camera permission ka intezar...';
+    const constraints = {
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      }
+    };
 
-    invControls = await invReader.decodeFromVideoDevice(
-      undefined,
+    invControls = await invReader.decodeFromConstraints(
+      constraints,
       video,
       (result, error) => {
 
@@ -458,16 +459,19 @@ async function openInvScanner() {
           if (value) {
 
             invScanLocked = true;
-
-            document.getElementById('fBarcode').value = value;
-
             invBeep();
+            status.textContent = 'Scan successful: ' + value;
 
-            status.textContent = 'Barcode scan successful: ' + value;
-
-            closeInvScanner();
-
-            document.getElementById('fName').focus();
+            if (invScanTarget === 'search') {
+              const sInput = document.getElementById('invSearch');
+              sInput.value = value;
+              filterInventory();
+              closeInvScanner();
+            } else {
+              document.getElementById('fBarcode').value = value;
+              closeInvScanner();
+              document.getElementById('fName').focus();
+            }
 
           }
 
@@ -477,7 +481,7 @@ async function openInvScanner() {
     );
 
     if (!invScanLocked) {
-      status.textContent = 'Barcode camera ke saamne rakhein...';
+      status.textContent = 'Barcode / QR camera ke saamne rakhein...';
     }
 
   } catch (err) {
@@ -501,32 +505,23 @@ function closeInvScanner() {
     try {
       invControls.stop();
     } catch (e) {
-      console.log(e);
+      console.log('Stop error:', e);
     }
 
     invControls = null;
 
   }
 
-  if (invReader) {
-
-    try {
-      invReader.reset();
-    } catch (e) {
-      console.log(e);
-    }
-
-    invReader = null;
-
-  }
+  invReader = null;
 
   const video = document.getElementById('invScanVideo');
 
   if (video) {
-
+    if (video.srcObject) {
+      video.srcObject.getTracks().forEach(track => track.stop());
+    }
     video.pause();
     video.srcObject = null;
-
   }
 
   document.getElementById('invScannerModal').style.display = 'none';
@@ -540,13 +535,11 @@ function focusInvHardware() {
 
   closeInvScanner();
 
-  const input = document.getElementById('fBarcode');
+  const targetId = invScanTarget === 'search' ? 'invSearch' : 'fBarcode';
+  const input = document.getElementById(targetId);
 
   input.focus();
   input.select();
-
-  document.getElementById('invScanStatus').textContent =
-    'Hardware scanner se barcode scan karein.';
 
 }
 
