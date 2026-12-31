@@ -47,7 +47,9 @@
       <a href="#pricing">Pricing</a>
     </nav>
     <div class="nav-actions">
-      <a href="{{ url_for('login') }}" class="btn-outline">Login</a>
+      <a href="{{ url_for('login') }}" class="login-image">
+      <img src="{{ url_for('static', filename='images/login.png') }}" alt="Login">
+      </a>
     </div>
   </header>
 
@@ -74,7 +76,7 @@
     </div>
     <div class="hero-preview">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong>Rmind Register</strong>
+        <strong>Total Hisaab</strong>
         <span class="badge green">● Online</span>
       </div>
       <div class="preview-stats">
