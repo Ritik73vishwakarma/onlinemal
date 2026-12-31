@@ -47,8 +47,8 @@
       <a href="#pricing">Pricing</a>
     </nav>
     <div class="nav-actions">
-      <a href="{{ url_for('login') }}" class="login-image">
-      <img src="{{ url_for('static', filename='image/login.png') }}" alt="Login">
+      <a href="{{ url_for('login') }}" class="login-image" style="display:inline-flex;width:45px;height:45px;overflow:hidden;">
+      <img src="{{ url_for('static', filename='image/login.png') }}" alt="Login" style="width:45px;height:45px;max-width:45px;max-height:45px;object-fit:contain;display:block;">
       </a>
     </div>
   </header>
