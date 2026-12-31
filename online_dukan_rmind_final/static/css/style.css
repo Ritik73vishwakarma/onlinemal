@@ -358,3 +358,21 @@ th { color: var(--cyan); font-size: 0.82rem; text-transform: uppercase; letter-s
   .nav-item { min-width: 48px; padding: 5px 6px; }
   .nav-full { font-size: 0.58rem; max-width: 48px; }
 }
+.login-image {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+}
+
+.login-image img {
+    width: 45px;
+    height: 45px;
+    object-fit: contain;
+    cursor: pointer;
+    transition: transform 0.3s ease;
+}
+
+.login-image img:hover {
+    transform: scale(1.1);
+}
