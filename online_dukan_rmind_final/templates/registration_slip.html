@@ -6,7 +6,7 @@
   <title>Registration Successful — Online Dukan powered by Rmind</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    @page { size: A4 portrait; margin: 0; }
+    @page { size: A4 portrait; margin: 8mm; }
 
     html, body {
       width: 100%;
@@ -21,8 +21,8 @@
     }
 
     .slip {
-      width: 210mm;
-      min-height: 297mm;
+      width: min(100%, 190mm);
+      min-height: 0;
       background: #ffffff;
       border-radius: 22px;
       display: flex;
@@ -339,11 +339,15 @@
         display: block;
       }
       .slip {
-        width: 210mm;
-        height: 297mm;
-        border-radius: 18px;
-        box-shadow: none;
+        width: 100%; height: auto; min-height: 0; border-radius: 10px;
+        box-shadow: none; overflow: visible;
       }
+      .banner { padding: 24px 20px 34px; }
+      .panel { padding: 18px 22px; gap: 12px; }
+      .profile-row, .detail-card, .pwd-box { padding: 12px 14px; }
+      .footer { padding: 16px; }
+      .icon-strip { gap: 7px; }
+      .icon-item { padding: 10px 5px; }
       .actions, .no-print {
         display: none !important;
       }
@@ -383,6 +387,7 @@
           <h2>{{ user.name }}</h2>
           <p>{{ user.email }}</p>
           <p><strong>Phone:</strong> {{ user.phone if user.phone else 'Not provided' }} · {% if shop %}{{ shop.name }}{% else %}Your Shop{% endif %}</p>
+          {% if shop %}<p>{{ shop.address or '' }}, {{ shop.city or '' }}, {{ shop.district or '' }}, {{ shop.state or '' }} - {{ shop.pincode or '' }}</p>{% endif %}
         </div>
       </div>
 
@@ -399,6 +404,10 @@
         <div class="detail-card">
           <h3>🏪 Shop Details</h3>
           <div class="value">{% if shop %}{{ shop.name }}{% else %}—{% endif %}</div>
+          <p class="detail-line"><strong>Address:</strong> {{ shop.address or '—' }}</p>
+          <p class="detail-line"><strong>Village / City:</strong> {{ shop.city or '—' }}</p>
+          <p class="detail-line"><strong>District:</strong> {{ shop.district or '—' }}</p>
+          <p class="detail-line"><strong>State / PIN:</strong> {{ shop.state or '—' }} {{ shop.pincode or '' }}</p>
           <p class="detail-line"><strong>Plan:</strong> 10-Day Free Trial Started</p>
           {% if shop and shop.trial_ends_at %}
           <p class="detail-line"><strong>Trial Valid Till:</strong> {{ shop.trial_ends_at.strftime('%d %b %Y') }}</p>
