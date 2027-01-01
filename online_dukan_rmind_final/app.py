@@ -986,7 +986,7 @@ def staff_page(user):
             nums = []
             for row in rows:
                 code = row[0] or ''
-                match = re.fullmatch(prefix + r'-(\\d+)', code)
+                match = re.fullmatch(prefix + r'-(\d+)', code)
                 if match:
                     nums.append(int(match.group(1)))
             employee_code = prefix + '-' + str(max(nums, default=0) + 1)
