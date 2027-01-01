@@ -79,9 +79,7 @@ if CLOUDINARY_ENABLED:
 # ===== GMAIL SMTP & SUPER ADMIN UPI CONFIG =====
 MAIL_USERNAME = os.getenv('MAIL_USERNAME', '').strip()
 MAIL_APP_PASSWORD = os.getenv('MAIL_APP_PASSWORD', '').replace(' ', '').strip()
-SUPER_ADMIN_UPI_ID = os.getenv('SUPER_ADMIN_UPI_ID', '').strip()
 
-# ===== RAZORPAY CONFIGURATION =====
 GOOGLE_SITE_VERIFICATION = os.getenv('GOOGLE_SITE_VERIFICATION', '').strip()
 
 PLANS = {
@@ -825,6 +823,21 @@ def confirm_pos_payment(user, sale_id):
     db.session.commit()
     return jsonify({'ok': True, 'status': 'Paid', 'sale_id': sale.id})
 
+@app.route('/sales/<int:sale_id>/confirm-payment', methods=['POST'])
+@login_required(roles=['OWNER', 'COUNTER'])
+def confirm_pos_payment_page(user, sale_id):
+    sale = Sale.query.filter_by(id=sale_id, shop_id=user.shop_id).with_for_update().first()
+    if not sale or sale.payment_mode != 'UPI':
+        flash('Pending soundbox bill nahi mila.', 'error')
+        return redirect(url_for('sales_page'))
+    if sale.status == 'Pending':
+        sale.status = 'Paid'
+        db.session.commit()
+        flash(f'Bill #{sale.id} payment received confirm ho gaya.', 'success')
+    else:
+        flash('Yeh bill pehle hi confirm ho chuka hai.', 'info')
+    return redirect(url_for('sales_page'))
+
 @app.route('/inventory', methods=['GET', 'POST'])
 @login_required(roles=['OWNER', 'INVENTORY'])
 def inventory_page(user):
@@ -932,7 +945,7 @@ def customers_page(user):
     return render_template('customers.html', user=user, customers=customers, total_udhaar=round(total_udhaar, 2))
 
 @app.route('/sales')
-@login_required(roles=['OWNER'])
+@login_required(roles=['OWNER', 'COUNTER'])
 def sales_page(user):
     sales = Sale.query.filter_by(shop_id=user.shop_id).order_by(Sale.id.desc()).all()
     return render_template('sales.html', user=user, sales=sales)
@@ -1068,7 +1081,7 @@ def settings_page(user):
 
     days_left = max(0, (shop.trial_ends_at - datetime.utcnow()).days) if shop and shop.trial_ends_at else 0
     my_payments = Payment.query.filter_by(shop_id=user.shop_id).order_by(Payment.id.desc()).limit(5).all() if user.shop_id else []
-    return render_template('settings.html', user=user, shop=shop, days_left=days_left, my_payments=my_payments, razorpay_key=RAZORPAY_KEY_ID)
+    return render_template('settings.html', user=user, shop=shop, days_left=days_left, my_payments=my_payments)
 
 # ===== COUPON & MANUAL UPI SUBSCRIPTION API =====
 @app.route('/api/coupon/preview', methods=['POST'])
