@@ -3,10 +3,10 @@
 {% block content %}
   <h1>Super Admin — Payments, Coupons & Owners</h1>
 
-  <!-- ===== PENDING UPI SUBSCRIPTION REQUESTS ===== -->
+  <!-- ===== PENDING MANUAL SUBSCRIPTION REQUESTS ===== -->
   <div class="card purple-border" style="margin-bottom:20px;">
     <h3 style="margin-top:0;color:var(--cyan);">
-      Pending Subscription Payments (Direct UPI)
+      Pending Manual Subscription Approvals
       {% if pending_payments %}
         <span class="badge yellow" style="margin-left:8px;">{{ pending_payments|length }} Pending</span>
       {% endif %}
@@ -18,8 +18,8 @@
             <th>Shop & Owner</th>
             <th>Phone</th>
             <th>Plan & Amount</th>
-            <th>Payer Name (UPI)</th>
-            <th>UTR / Ref No.</th>
+            <th>Payment Mode</th>
+            <th>Request Date</th>
             <th>Action</th>
           </tr>
           {% for pay in pending_payments %}
@@ -44,8 +44,8 @@
                 {% if pay.coupon_code %}<span style="color:var(--pink);">({{ pay.coupon_code }})</span>{% endif %}
               </div>
             </td>
-            <td><strong style="color:#fff;">{{ pay.payer_name or 'N/A' }}</strong></td>
-            <td><code style="color:var(--cyan);">{{ pay.utr_ref or 'N/A' }}</code></td>
+            <td><strong style="color:#fff;">Manual (outside app)</strong></td>
+            <td>{{ pay.created_at.strftime('%d %b %Y %I:%M %p') if pay.created_at else '—' }}</td>
             <td>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <form method="POST" style="display:inline;">
@@ -67,7 +67,7 @@
         </table>
       </div>
       <small style="display:block;margin-top:8px;color:var(--muted);">
-        Note: Agar shop ka purana subscription abhi active hai, toh <strong>Verify & Add Days</strong> click karne par naye plan ke din (+30 / +180) purani expiry date mein jud jayenge.
+        Note: Payment receive hone ki pushti ke baad hi approve karein. Agar shop ka purana subscription abhi active hai, toh <strong>Verify & Add Days</strong> click karne par naye plan ke din (+30 / +180) purani expiry date mein jud jayenge.
       </small>
     {% else %}
       <p style="color:var(--muted);margin:0;">Abhi koi pending payment request nahi hai.</p>
