@@ -423,6 +423,7 @@ def register():
             'registration_slip.html',
             user=user,
             shop=shop,
+            shop_code=f'SHOP-{shop.id:04d}' if shop else None,
             once_pwd=password,
             DEFAULT_AVATARS=DEFAULT_AVATARS,
         ))
@@ -448,6 +449,7 @@ def registration_slip():
         'registration_slip.html',
         user=user,
         shop=shop,
+        shop_code=f'SHOP-{shop.id:04d}' if shop else None,
         once_pwd=None,
         DEFAULT_AVATARS=DEFAULT_AVATARS,
     ))
@@ -1379,6 +1381,22 @@ def ensure_columns():
             db.session.commit()
         except Exception:
             db.session.rollback()
+
+    # Backfill IDs for staff accounts created before employee_code was introduced.
+    # Codes use immutable user primary keys, so removed IDs are never reassigned.
+    try:
+        legacy_staff = User.query.filter(
+            User.role.in_(('COUNTER', 'INVENTORY')),
+            User.employee_code.is_(None)
+        ).all()
+        for employee in legacy_staff:
+            prefix = 'BILL' if employee.role == 'COUNTER' else 'INV'
+            employee.employee_code = f'{prefix}-{employee.id}'
+        if legacy_staff:
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('Employee ID backfill failed')
 
 def init_db():
     with app.app_context():
