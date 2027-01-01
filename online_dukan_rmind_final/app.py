@@ -56,6 +56,9 @@ app.config['UPLOAD_FOLDER'] = os.path.join(app.root_path, 'static', 'uploads')
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 3 MB
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+# Keep users signed in on the same browser/device for 30 days.
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)
+app.config['SESSION_REFRESH_EACH_REQUEST'] = True
 app.config['SESSION_COOKIE_SECURE'] = os.getenv('FLASK_ENV', '').lower() == 'production' or os.getenv('SESSION_COOKIE_SECURE', '').lower() in ('1', 'true', 'yes')
 
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
@@ -426,6 +429,8 @@ def login():
         if not user or not user.check_password(password):
             flash('Galat email ya password.', 'error')
             return render_template('login.html'), 401
+        session.clear()
+        session.permanent = True
         session['user_id'] = user.id
         if user.role == 'SUPER_ADMIN':
             return redirect(url_for('manage_coupons'))
