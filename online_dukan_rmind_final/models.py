@@ -118,9 +118,7 @@ class Payment(db.Model):
     __tablename__ = 'payments'
     id = db.Column(db.Integer, primary_key=True)
     shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=False, index=True)
-    razorpay_order_id = db.Column(db.String(100), unique=True, nullable=True)
-    razorpay_payment_id = db.Column(db.String(100), nullable=True)
-    payment_method = db.Column(db.String(20), default='manual_upi')  # manual_upi, razorpay
+        payment_method = db.Column(db.String(20), default='manual')  # manual platform subscription approval
     utr_ref = db.Column(db.String(64), nullable=True, index=True)
     payer_name = db.Column(db.String(120), nullable=True)
     plan_id = db.Column(db.String(20), nullable=False)  # monthly_199 / semi_499
