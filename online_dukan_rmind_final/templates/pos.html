@@ -486,6 +486,7 @@
         document.getElementById('grandAmt').textContent = '₹0.00';
         grandTotalRupees = 0;
         calcChange();
+        if (currentMode === 'UPI') fetchUpiQr();
         return;
       }
       let subPaise = 0;
@@ -509,6 +510,7 @@
       document.getElementById('subAmt').textContent = '₹' + (subPaise/100).toFixed(2);
       document.getElementById('grandAmt').textContent = '₹' + grandTotalRupees.toFixed(2);
       calcChange();
+      if (currentMode === 'UPI') fetchUpiQr();
     }
 
     function calcChange() {
