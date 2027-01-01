@@ -21,6 +21,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="shop_settings">
           <p><label>Shop Name</label><input name="shop_name" value="{{ shop.name }}" required></p>
+          <p><label>Shop UPI ID (QR Payment)</label><input name="upi_id" value="{{ shop.upi_id or '' }}" placeholder="example@okaxis" autocomplete="off"><small style="color:var(--muted);">Isi UPI ID par customer ka payment aayega. POS QR isi ID se banega.</small></p>
           <p><label>Default GST (%)</label><input type="number" step="0.5" name="gst_percent" value="{{ shop.gst_percent or 0 }}" min="0" max="28"></p>
           <button class="btn-gradient" type="submit">Save Shop Settings</button>
         </form>
