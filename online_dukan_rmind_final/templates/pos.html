@@ -7,9 +7,6 @@
       <span class="badge green">● Counter Online</span>
       <span style="color:var(--muted);margin-left:8px;font-size:0.88rem;">{{ shop.name }} • {{ today_str }}</span>
     </div>
-    {% if user.role == 'OWNER' and not shop.upi_id %}
-      <a href="{{ url_for('settings_page') }}" class="badge amber">⚠ Set UPI ID in Settings for Live QR</a>
-    {% endif %}
   </div>
 
   <div class="pos-layout">
@@ -83,7 +80,7 @@
 
       <div class="mode-tabs">
         <button class="mode-btn active" onclick="setMode('CASH', this)">CASH</button>
-        <button class="mode-btn" onclick="setMode('UPI', this)">UPI</button>
+        <button class="mode-btn" onclick="setMode('UPI', this)">SOUNDBOX</button>
         <button class="mode-btn" onclick="setMode('UDHAAR', this)">UDHAAR</button>
       </div>
 
@@ -93,11 +90,9 @@
         <p style="margin:6px 0;" id="changeMsg"><strong id="changeAmt">Amount pura barabar hai (₹0.00)</strong></p>
       </div>
 
-      <div id="upiBox" style="display:none;text-align:center;padding:12px;border:1px solid var(--cyan);border-radius:12px;margin-bottom:10px;">
-        <small style="color:var(--cyan);display:block;margin-bottom:6px;">Scan to Pay Exact Bill Amount</small>
-        <img id="upiQrImg" src="" alt="UPI QR" style="width:170px;height:170px;background:#fff;padding:6px;border-radius:10px;display:none;margin:0 auto;">
-        <p id="upiInfo" style="margin:6px 0;font-size:0.85rem;color:var(--muted);">Loading QR...</p>
-        <input type="text" id="utrInput" placeholder="UTR / Ref No. (optional)" style="margin-top:8px;width:100%;text-align:center;">
+      <div id="upiBox" style="display:none;padding:12px;border:1px solid var(--cyan);border-radius:12px;margin-bottom:10px;">
+        <strong style="color:var(--cyan);">Soundbox Payment</strong>
+        <p style="margin:6px 0 0;color:var(--muted);font-size:.88rem;">Customer se payment lein. Soundbox par payment received announcement sunne ke baad hi bill banayein. Bill save hone ke baad confirmation poochha jayega.</p>
       </div>
 
       <button class="btn-gradient" style="width:100%;margin-top:8px;" onclick="confirmCheckout()">Confirm Payment & Print Bill</button>
@@ -408,7 +403,6 @@
         cart.push({ id, name, pricePaise, qty: 1, stock: liveStock });
       }
       renderCart();
-      if (currentMode === 'UPI') fetchUpiQr();
     }
 
     function changeQty(id, delta) {
@@ -459,7 +453,6 @@
       });
       if (cartChanged) {
         renderCart();
-        if (currentMode === 'UPI') fetchUpiQr();
         document.getElementById('posStatus').textContent = 'Stock update: dusre counter se change aaya.';
       }
     }
@@ -541,41 +534,6 @@
       if (btn) btn.classList.add('active');
       document.getElementById('cashBox').style.display = (mode === 'CASH') ? 'block' : 'none';
       document.getElementById('upiBox').style.display = (mode === 'UPI') ? 'block' : 'none';
-      if (mode === 'UPI') fetchUpiQr();
-    }
-
-    async function fetchUpiQr() {
-      const info = document.getElementById('upiInfo');
-      const img = document.getElementById('upiQrImg');
-      if (!cart.length) {
-        info.textContent = 'Pehle cart me product add karein.';
-        img.style.display = 'none';
-        return;
-      }
-      info.textContent = 'QR generate ho raha hai...';
-      try {
-        const csrf = document.querySelector('meta[name="csrf-token"]').content;
-        const res = await fetch('/api/pos/generate-upi-uri', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-          body: JSON.stringify({
-            items: cart.map(i => ({ id: i.id, qty: i.qty })),
-            discount_rupees: document.getElementById('discountInput').value || 0
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          info.textContent = data.error || 'Settings me UPI ID save karein.';
-          img.style.display = 'none';
-          return;
-        }
-        img.src = data.qr_url;
-        img.style.display = 'block';
-        info.textContent = `UPI ID: ${data.upi_id} | Amount: ₹${data.amount_str}`;
-      } catch (e) {
-        info.textContent = 'QR load nahi ho paya. Connection check karein.';
-        img.style.display = 'none';
-      }
     }
 
     async function confirmCheckout() {
@@ -592,7 +550,6 @@
           customer_phone: document.getElementById('customerPhone').value || '',
           cash_received: document.getElementById('cashRec').value || 0,
           discount_rupees: document.getElementById('discountInput').value || 0,
-          utr_ref: document.getElementById('utrInput')?.value || ''
         })
       });
       const data = await res.json();
@@ -613,13 +570,31 @@
         ${data.items.map(i => `<p>${escapeHtml(i.name)} x ${Number(i.qty)} = ₹${Number(i.total).toFixed(2)}</p>`).join('')}<hr>
         <h3>Total: ₹${data.total_rupees.toFixed(2)}</h3>
         ${data.payment_mode === 'CASH' ? `<p>Cash: ₹${data.cash_received_rupees} | Change: ₹${data.change_rupees}</p>` : ''}
-        ${data.utr_ref ? `<p>UTR: ${escapeHtml(data.utr_ref)}</p>` : ''}
+        ${data.payment_mode === 'UPI' ? `<p><strong>Payment status: PENDING SOUND BOX CONFIRMATION</strong></p>` : ''}
         <p>Powered by Rmind — Thank you!</p>`;
       window.print();
       cart = [];
-      if (document.getElementById('utrInput')) document.getElementById('utrInput').value = '';
       renderCart();
-      status.textContent = `Bill #${data.sale_id} saved! Stock updated.`;
+      if (data.payment_mode === 'UPI') {
+        status.textContent = `Bill #${data.sale_id} saved. Soundbox par payment received sunne ke baad confirm karein.`;
+        if (window.confirm('Kya soundbox par is bill ka payment RECEIVED announce hua? Sirf haan hone par OK dabayein.')) {
+          try {
+            const confirmRes = await fetch(`/api/pos/sales/${data.sale_id}/confirm-payment`, {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+              body: JSON.stringify({})
+            });
+            const confirmData = await confirmRes.json();
+            status.textContent = confirmRes.ok ? `Bill #${data.sale_id}: Payment RECEIVED confirm ho gaya.` : (confirmData.error || 'Payment confirmation failed.');
+          } catch (err) {
+            status.textContent = 'Bill saved, payment abhi Pending hai. Sales record se dobara verify karein.';
+          }
+        } else {
+          status.textContent = `Bill #${data.sale_id}: Payment Pending. Soundbox confirmation ke baad hi Paid mark karein.`;
+        }
+      } else {
+        status.textContent = `Bill #${data.sale_id} saved! Stock updated.`;
+      }
       refreshStocks();
     }
 
