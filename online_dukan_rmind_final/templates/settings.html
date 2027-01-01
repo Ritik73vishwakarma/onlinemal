@@ -16,12 +16,11 @@
     <div>
       {% if user.role == 'OWNER' and shop %}
       <div class="card">
-        <h3 style="margin-top:0;">Shop Profile & Secure UPI ID</h3>
+        <h3 style="margin-top:0;">Shop Profile</h3>
         <form method="POST">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="shop_settings">
           <p><label>Shop Name</label><input name="shop_name" value="{{ shop.name }}" required></p>
-          <p><label>UPI ID (Sirf Owner hi edit kar sakta hai)</label><input name="upi_id" value="{{ shop.upi_id or '' }}" placeholder="e.g. shopname@okaxis ya 9876543210@ybl"></p>
           <p><label>Default GST (%)</label><input type="number" step="0.5" name="gst_percent" value="{{ shop.gst_percent or 0 }}" min="0" max="28"></p>
           <button class="btn-gradient" type="submit">Save Shop Settings</button>
         </form>
@@ -41,7 +40,7 @@
 
     {% if user.role == 'OWNER' %}
     <div class="card purple-border">
-      <h3 style="margin-top:0;">Subscription Plans (Direct UPI • Zero Fee)</h3>
+      <h3 style="margin-top:0;">Subscription Plans (Manual Payment Approval)</h3>
       <div style="display:flex;gap:8px;margin-bottom:8px;">
         <input id="couponInput" placeholder="Enter Coupon Code (e.g. RMIND20)">
         <button class="btn-outline" type="button" onclick="applyCoupon()">Apply</button>
@@ -52,31 +51,20 @@
         <div class="plan-card">
           <small style="color:var(--cyan);font-weight:700;">MONTHLY</small>
           <h2 style="margin:6px 0;">₹199 <small style="font-size:0.85rem;color:var(--muted);">/ 1 Month</small></h2>
-          <p style="font-size:0.85rem;color:var(--muted);">Unlimited Bills • Live UPI QR • Staff Roles</p>
-          <button class="btn-gradient" style="width:100%;" type="button" onclick="openUpiModal('monthly_199')">Pay via UPI QR</button>
+          <p style="font-size:0.85rem;color:var(--muted);">Unlimited Bills • Staff Roles</p>
+          <button class="btn-gradient" style="width:100%;" type="button" onclick="requestPlanApproval('monthly_199')">Request Approval</button>
         </div>
         <div class="plan-card popular">
           <small style="color:var(--pink);font-weight:700;">BEST VALUE • SAVE 58%</small>
           <h2 style="margin:6px 0;">₹499 <small style="font-size:0.85rem;color:var(--muted);">/ 6 Months</small></h2>
           <p style="font-size:0.85rem;color:var(--muted);">All Features • Priority Support • GST Ready</p>
-          <button class="btn-gradient" style="width:100%;" type="button" onclick="openUpiModal('semi_499')">Pay via UPI QR</button>
+          <button class="btn-gradient" style="width:100%;" type="button" onclick="requestPlanApproval('semi_499')">Request Approval</button>
         </div>
       </div>
 
-      <!-- Direct UPI QR & Payer Name + UTR Proof Box -->
-      <div id="upiPayBox" style="display:none;margin-top:16px;padding:16px;border-radius:12px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.35);">
-        <h4 style="margin:0 0 8px;color:var(--cyan);">Step 1: Scan & Pay <span id="upiAmountText"></span></h4>
-        <div style="text-align:center;margin:10px 0;">
-          <img id="upiQrImg" src="" alt="UPI QR Code" style="width:190px;height:190px;border-radius:10px;background:#fff;padding:6px;">
-          <p style="margin:8px 0 2px;font-size:0.85rem;color:var(--muted);">UPI ID: <strong id="upiIdText" style="color:#fff;"></strong></p>
-          <a id="upiAppLink" href="#" class="btn-outline" style="display:inline-block;margin-top:6px;font-size:0.82rem;padding:6px 12px;">Open UPI App (PhonePe / GPay / Paytm)</a>
-        </div>
-
-        <h4 style="margin:14px 0 6px;color:var(--cyan);">Step 2: Enter Payment Details</h4>
-        <p style="margin:0 0 8px;font-size:0.82rem;color:var(--muted);">Payment karne wale ka naam (UPI app ke hisaab se) aur 12-digit UTR number daal kar submit karein. Admin verify karte hi plan active ho jayega.</p>
-        <input id="payerNameInput" type="text" maxlength="100" placeholder="Jis naam se pay kiya (e.g. Rahul Verma)" style="margin-bottom:8px;">
-        <input id="utrInput" type="text" maxlength="32" placeholder="12-digit UTR / Reference No. (e.g. 436281920341)" style="margin-bottom:10px;">
-        <button class="btn-gradient" type="button" style="width:100%;" onclick="submitManualPayment()">Submit Payment Proof</button>
+      <div style="margin-top:16px;padding:14px;border-radius:12px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.35);">
+        <h4 style="margin:0 0 8px;color:var(--cyan);">Manual Payment & Approval</h4>
+        <p style="margin:0;color:var(--muted);font-size:.9rem;">App ke andar UPI, QR ya payment gateway nahi hai. Plan ki payment app ke bahar agreed method se karein. Payment receive hone ki pushti ke baad Super Admin request approve karke plan activate karega.</p>
       </div>
 
       <p id="subStatus" style="margin-top:12px;color:var(--cyan);font-size:0.9rem;"></p>
@@ -103,126 +91,54 @@
 
     <script>
       let selectedPlanId = null;
-
       function getCsrfToken() {
         const meta = document.querySelector('meta[name="csrf-token"]');
         return meta ? meta.content : '{{ csrf_token() }}';
       }
-
       async function applyCoupon() {
-        const csrf = getCsrfToken();
         const code = document.getElementById('couponInput').value.trim();
         const msg = document.getElementById('couponMsg');
+        const planId = selectedPlanId || 'semi_499';
         try {
           const res = await fetch('/api/coupon/preview', {
             method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
-            body: JSON.stringify({plan_id: selectedPlanId || 'semi_499', coupon_code: code})
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken()},
+            body: JSON.stringify({plan_id: planId, coupon_code: code})
           });
           const d = await res.json();
           msg.style.color = d.valid ? '#10b981' : '#ef4444';
           msg.textContent = d.valid ? `Coupon applied! ${d.discount_percent}% off (Payable: ₹${d.final_rupees})` : (d.error || 'Invalid coupon');
-          if (d.valid && selectedPlanId) openUpiModal(selectedPlanId);
         } catch (err) {
           msg.style.color = '#ef4444';
-          msg.textContent = 'Coupon check error: ' + err.message;
+          msg.textContent = 'Coupon check error. Dobara try karein.';
         }
       }
-
-      async function openUpiModal(planId) {
+      async function requestPlanApproval(planId) {
         selectedPlanId = planId;
-        const csrf = getCsrfToken();
-        const coupon = document.getElementById('couponInput').value.trim();
         const status = document.getElementById('subStatus');
         status.style.color = '#38bdf8';
-        status.textContent = 'UPI QR generate ho raha hai...';
-
-        try {
-          const res = await fetch('/api/subscription/upi-qr', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
-            body: JSON.stringify({plan_id: planId, coupon_code: coupon})
-          });
-          const text = await res.text();
-          let data = {};
-          try { data = JSON.parse(text); } catch (e) {}
-          if (!res.ok) {
-            status.style.color = '#ef4444';
-            status.textContent = data.error || `UPI QR generate nahi ho saka (${res.status}).`;
-            return;
-          }
-          document.getElementById('upiAmountText').textContent = `₹${data.amount_str}`;
-          document.getElementById('upiQrImg').src = data.qr_url;
-          document.getElementById('upiIdText').textContent = data.upi_id;
-          document.getElementById('upiAppLink').href = data.upi_uri;
-          document.getElementById('upiPayBox').style.display = 'block';
-          status.textContent = '';
-        } catch (err) {
-          status.style.color = '#ef4444';
-          status.textContent = 'Network/JS Error: ' + err.message;
-        }
-      }
-
-      async function submitManualPayment() {
-        const csrf = getCsrfToken();
-        const coupon = document.getElementById('couponInput').value.trim();
-        const payerName = document.getElementById('payerNameInput').value.trim();
-        const utr = document.getElementById('utrInput').value.trim();
-        const status = document.getElementById('subStatus');
-
-        if (!selectedPlanId) {
-          status.style.color = '#ef4444';
-          status.textContent = 'Pehle koi plan select karein.';
-          return;
-        }
-        if (payerName.length < 2) {
-          status.style.color = '#ef4444';
-          status.textContent = 'Jis naam se payment ki hai wo naam daalein.';
-          return;
-        }
-        if (utr.length < 6) {
-          status.style.color = '#ef4444';
-          status.textContent = 'Valid UTR / Reference number daalein (kam se kam 6 characters).';
-          return;
-        }
-
-        status.style.color = '#38bdf8';
-        status.textContent = 'Payment proof submit ho raha hai...';
-
+        status.textContent = 'Approval request submit ho rahi hai...';
         try {
           const res = await fetch('/api/subscription/manual-submit', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-CSRFToken': csrf
-            },
-            body: JSON.stringify({
-              plan_id: selectedPlanId,
-              coupon_code: coupon,
-              payer_name: payerName,
-              utr_ref: utr
-            })
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken()},
+            body: JSON.stringify({plan_id: planId, coupon_code: document.getElementById('couponInput').value.trim()})
           });
-
-          const text = await res.text();
-          let data = {};
-          try { data = JSON.parse(text); } catch (e) {}
-
+          const data = await res.json();
           if (!res.ok) {
             status.style.color = '#ef4444';
-            status.textContent = data.error || `Server Error (${res.status}). Render logs check karein.`;
+            status.textContent = data.error || 'Request submit nahi hui.';
             return;
           }
-
           status.style.color = '#10b981';
-          status.textContent = data.message || 'Payment proof submit ho gaya! Admin verify karte hi plan active ho jayega.';
+          status.textContent = data.message || 'Approval request submit ho gayi.';
           setTimeout(() => location.reload(), 1500);
         } catch (err) {
           status.style.color = '#ef4444';
-          status.textContent = 'Network/JS Error: ' + err.message;
+          status.textContent = 'Network error. Dobara try karein.';
         }
       }
-    </script>
+    </script>ipt>
     {% endif %}
   </div>
 {% endblock %}
