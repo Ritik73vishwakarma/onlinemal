@@ -74,11 +74,11 @@
         </a>
 
         <!-- Fixed Install App Button (sidebar theme match) -->
-        <button id="installAppBtn" type="button" class="nav-item" title="Install App" style="display: inline-flex; width: 100%; background: none; border: none; cursor: pointer; text-align: left; color: inherit; font: inherit;">
+        <button id="installAppBtn" type="button" class="nav-item nav-install" title="Install App" style="display: inline-flex; background: none; border: none; cursor: pointer; text-align: left; color: inherit; font: inherit;">
           <span class="nav-letter">📲</span><span class="nav-full">Install App</span>
         </button>
 
-        <a href="{{ url_for('logout') }}" class="nav-item" title="Logout">
+        <a href="{{ url_for('logout') }}" class="nav-item nav-logout" title="Logout">
           <span class="nav-letter">⏻</span><span class="nav-full">Logout</span>
         </a>
       </div>
@@ -134,7 +134,7 @@
       if (isIOS) {
         alert('Online Dukaan install karne ke liye Share button dabayein, phir “Add to Home Screen” chunein.');
       } else {
-        alert('Chrome/Edge ke menu (⋮) mein “Install app” ya “Install Online Dukaan” chunein. Agar option nahi dikhe, page ko HTTPS par kholkar thodi der baad dobara dekhein.');
+        alert('Browser ne abhi install prompt available nahi kiya hai. Chrome mein ⋮ > Add to Home screen check karein. Agar ye option bhi nahi hai, to browser PWA ko installable nahi maan raha—Chrome update karke page reload karein.');
       }
     });
   }
