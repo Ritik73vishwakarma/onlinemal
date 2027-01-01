@@ -12,7 +12,15 @@
         <td><span class="badge cyan">{{ s.payment_mode }}</span></td>
         <td>{{ s.utr_ref or '-' }}</td>
         <td>₹{{ '%.2f'|format(s.total_paise/100) }}</td>
-        <td><span class="badge {{ 'green' if s.status=='Paid' else 'amber' }}">{{ s.status }}</span></td>
+        <td>
+          <span class="badge {{ 'green' if s.status=='Paid' else 'amber' }}">{{ s.status }}</span>
+          {% if s.payment_mode == 'UPI' and s.status == 'Pending' %}
+          <form method="POST" action="{{ url_for('confirm_pos_payment_page', sale_id=s.id) }}" style="margin-top:6px;" onsubmit="return confirm('Soundbox par payment received confirm hua hai?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn-gradient btn-sm" type="submit">Confirm Received</button>
+          </form>
+          {% endif %}
+        </td>
         <td>{{ s.created_at.strftime('%d %b %Y, %I:%M %p') }}</td>
       </tr>
       {% endfor %}
