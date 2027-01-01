@@ -220,7 +220,7 @@ def login_required(roles=None):
 def security_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
-    response.headers['X-XSS-Protection'] = '1; mode=block'
+    response.headers['X-XSS-Protection'] = '0'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=(self)'
     if app.config.get('SESSION_COOKIE_SECURE'):
@@ -321,15 +321,29 @@ def register_send_otp():
     if not (BREVO_API_KEY and MAIL_USERNAME) and not (MAIL_USERNAME and MAIL_APP_PASSWORD):
         return jsonify({'error': 'Email OTP service configured nahi hai (BREVO_API_KEY / MAIL_USERNAME missing).'}), 503
 
+    # Limit OTP sends per email to reduce mail abuse (3 requests per 15 minutes).
+    window_start = datetime.utcnow() - timedelta(minutes=15)
+    recent_sends = PasswordResetOTP.query.filter(
+        PasswordResetOTP.email == email,
+        PasswordResetOTP.created_at >= window_start
+    ).count()
+    if recent_sends >= 3:
+        return jsonify({'error': 'Is email par OTP requests ki limit poori ho gayi hai. 15 minute baad dobara try karein.'}), 429
+
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     expires_at = datetime.utcnow() + timedelta(minutes=10)
-    db.session.add(PasswordResetOTP(email=email, otp_code=otp_code, expires_at=expires_at))
+    otp_rec = PasswordResetOTP(email=email, otp_code=otp_code, expires_at=expires_at)
+    db.session.add(otp_rec)
     db.session.commit()
 
     try:
-        send_otp_email(email, otp_code, purpose='Email Verification')
-    except Exception as e:
-        return jsonify({'error': f'OTP bhejne mein error: {str(e)}'}), 500
+        if not send_otp_email(email, otp_code, purpose='Email Verification'):
+            raise RuntimeError('Email provider rejected the request')
+    except Exception:
+        db.session.delete(otp_rec)
+        db.session.commit()
+        app.logger.exception('Registration OTP delivery failed')
+        return jsonify({'error': 'OTP bhejne mein dikkat hui. Thodi der baad dobara try karein.'}), 503
     return jsonify({'ok': True, 'message': '6-digit OTP aapke Gmail par bhej diya gaya hai.'})
 
 @app.route('/register', methods=['GET', 'POST'])
@@ -392,14 +406,16 @@ def register():
             db.session.flush()
             shop.owner_id = user.id
             db.session.commit()
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            flash(f'Registration error: {str(e)}', 'error')
+            app.logger.exception('Registration failed')
+            flash('Registration complete nahi ho paya. Kripya dobara try karein.', 'error')
             return render_template('register.html'), 500
 
+        session.clear()
+        session.permanent = True
         session['user_id'] = user.id
         session['reg_slip_user_id'] = user.id
-        session['reg_once_pwd'] = password
         flash('Registration successful! Aapka 10-day free trial shuru ho gaya hai.', 'success')
         return redirect(url_for('registration_slip'))
 
@@ -415,13 +431,11 @@ def registration_slip():
         return redirect(url_for('login'))
     if session.get('user_id') and int(session.get('user_id')) != int(user.id):
         return redirect(url_for('dashboard'))
-    once_pwd = session.pop('reg_once_pwd', None)
     shop = db.session.get(Shop, user.shop_id) if user.shop_id else None
     return render_template(
         'registration_slip.html',
         user=user,
         shop=shop,
-        once_pwd=once_pwd,
         DEFAULT_AVATARS=DEFAULT_AVATARS,
     )
 
