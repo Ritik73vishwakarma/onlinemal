@@ -1383,17 +1383,7 @@ def manage_coupons(user):
                 flash(f'Delete error: {str(e)}', 'error')
             return redirect(url_for('manage_coupons'))
 
-        code = request.form.get('code', '').strip().upper()
-        discount_percent = int(request.form.get('discount_percent', 10))
-        max_uses = int(request.form.get('max_uses', 100))
-        if not code or not (1 <= discount_percent <= 90):
-            flash('Valid coupon code aur 1-90% discount daalein.', 'error')
-        elif Coupon.query.filter_by(code=code).first():
-            flash('Yeh coupon code pehle se maujood hai.', 'error')
-        else:
-            db.session.add(Coupon(code=code, discount_percent=discount_percent, max_uses=max_uses))
-            db.session.commit()
-            flash(f'Coupon {code} ({discount_percent}% off) ban gaya!', 'success')
+        flash('Invalid action.', 'error')
         return redirect(url_for('manage_coupons'))
 
     coupons = Coupon.query.order_by(Coupon.id.desc()).all()
