@@ -32,7 +32,9 @@ class Shop(db.Model):
 class User(db.Model):
     __tablename__ = 'users'
     id = db.Column(db.Integer, primary_key=True)
-    shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=True)
+    shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=True, index=True)
+    employee_code = db.Column(db.String(24), nullable=True, index=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
     name = db.Column(db.String(100), nullable=False)
     phone = db.Column(db.String(20), nullable=True)  # Registration mobile number
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
@@ -116,9 +118,7 @@ class Payment(db.Model):
     __tablename__ = 'payments'
     id = db.Column(db.Integer, primary_key=True)
     shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=False, index=True)
-    razorpay_order_id = db.Column(db.String(100), unique=True, nullable=True)
-    razorpay_payment_id = db.Column(db.String(100), nullable=True)
-    payment_method = db.Column(db.String(20), default='manual_upi')  # manual_upi, razorpay
+    payment_method = db.Column(db.String(20), default='manual')  # manual platform subscription approval
     utr_ref = db.Column(db.String(64), nullable=True, index=True)
     payer_name = db.Column(db.String(120), nullable=True)
     plan_id = db.Column(db.String(20), nullable=False)  # monthly_199 / semi_499
@@ -133,6 +133,22 @@ class PasswordResetOTP(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(120), nullable=False, index=True)
     otp_code = db.Column(db.String(6), nullable=False)
+    purpose = db.Column(db.String(20), nullable=False, default='registration', index=True)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
     expires_at = db.Column(db.DateTime, nullable=False)
     is_used = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class LoginAttempt(db.Model):
+    __tablename__ = 'login_attempts'
+    id = db.Column(db.Integer, primary_key=True)
+    attempt_key = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    window_started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class PlatformSetting(db.Model):
+    __tablename__ = 'platform_settings'
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(64), unique=True, nullable=False)
+    value = db.Column(db.String(255), nullable=False, default='')

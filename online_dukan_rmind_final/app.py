@@ -22,6 +22,10 @@ from flask import (
 )
 from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.utils import secure_filename
+from PIL import Image
+from io import BytesIO
+import base64
+import qrcode
 
 try:
     import cloudinary
@@ -29,12 +33,7 @@ try:
 except ImportError:
     cloudinary = None
 
-try:
-    import razorpay
-except ImportError:
-    razorpay = None
-
-from models import db, Shop, User, Product, Customer, Sale, SaleItem, Coupon, Payment, PasswordResetOTP
+from models import db, Shop, User, Product, Customer, Sale, SaleItem, Coupon, Payment, PasswordResetOTP, LoginAttempt, PlatformSetting
 
 load_dotenv()
 
@@ -82,11 +81,7 @@ if CLOUDINARY_ENABLED:
 # ===== GMAIL SMTP & SUPER ADMIN UPI CONFIG =====
 MAIL_USERNAME = os.getenv('MAIL_USERNAME', '').strip()
 MAIL_APP_PASSWORD = os.getenv('MAIL_APP_PASSWORD', '').replace(' ', '').strip()
-SUPER_ADMIN_UPI_ID = os.getenv('SUPER_ADMIN_UPI_ID', '').strip()
 
-# ===== RAZORPAY CONFIGURATION =====
-RAZORPAY_KEY_ID = os.getenv('RAZORPAY_KEY_ID', '').strip()
-RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET', '').strip()
 GOOGLE_SITE_VERIFICATION = os.getenv('GOOGLE_SITE_VERIFICATION', '').strip()
 
 PLANS = {
@@ -107,10 +102,19 @@ def allowed_file(filename: str) -> bool:
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 def upload_image(photo_file, prefix='img'):
-    """Uploads image to Cloudinary if configured, else falls back to local static/uploads/."""
-    if not photo_file or not photo_file.filename:
+    """Validate actual image bytes before sending or saving an uploaded image."""
+    if not photo_file or not photo_file.filename or not allowed_file(photo_file.filename):
         return None
-    if not allowed_file(photo_file.filename):
+    try:
+        raw = photo_file.read()
+        if not raw or len(raw) > 5 * 1024 * 1024:
+            return None
+        image = Image.open(BytesIO(raw))
+        if image.format not in ('PNG', 'JPEG', 'WEBP'):
+            return None
+        image.verify()
+        photo_file.stream.seek(0)
+    except Exception:
         return None
     if CLOUDINARY_ENABLED:
         res = cloudinary.uploader.upload(
@@ -174,11 +178,6 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = 'Verification') 
         server.sendmail(MAIL_USERNAME, to_email, msg.as_string())
     return True
 
-def get_razorpay_client():
-    if razorpay and RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET and not RAZORPAY_KEY_ID.startswith('rzp_test_XXXX'):
-        return razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
-    return None
-
 def get_current_user():
     uid = session.get('user_id')
     if not uid:
@@ -190,9 +189,11 @@ def login_required(roles=None):
         @wraps(f)
         def wrapped(*args, **kwargs):
             user = get_current_user()
-            if not user:
+            if not user or not user.is_active:
+                session.clear()
                 if request.path.startswith('/api/'):
                     return jsonify({'error': 'Authentication required'}), 401
+                flash('Account disable ya unavailable hai. Owner se sampark karein.', 'error')
                 return redirect(url_for('login'))
             if roles and user.role not in roles:
                 if request.path.startswith('/api/'):
@@ -220,9 +221,10 @@ def login_required(roles=None):
 def security_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
-    response.headers['X-XSS-Protection'] = '1; mode=block'
+    response.headers['X-XSS-Protection'] = '0'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
-    response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=(self)'
+    response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=()'
+    response.headers['Content-Security-Policy'] = "default-src 'self' https: data:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https:"
     if app.config.get('SESSION_COOKIE_SECURE'):
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     if request.path.startswith('/static/'):
@@ -321,15 +323,30 @@ def register_send_otp():
     if not (BREVO_API_KEY and MAIL_USERNAME) and not (MAIL_USERNAME and MAIL_APP_PASSWORD):
         return jsonify({'error': 'Email OTP service configured nahi hai (BREVO_API_KEY / MAIL_USERNAME missing).'}), 503
 
+    # Limit OTP sends per email to reduce mail abuse (3 requests per 15 minutes).
+    window_start = datetime.utcnow() - timedelta(minutes=15)
+    recent_sends = PasswordResetOTP.query.filter(
+        PasswordResetOTP.email == email,
+        PasswordResetOTP.purpose == 'registration',
+        PasswordResetOTP.created_at >= window_start
+    ).count()
+    if recent_sends >= 3:
+        return jsonify({'error': 'Is email par OTP requests ki limit poori ho gayi hai. 15 minute baad dobara try karein.'}), 429
+
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     expires_at = datetime.utcnow() + timedelta(minutes=10)
-    db.session.add(PasswordResetOTP(email=email, otp_code=otp_code, expires_at=expires_at))
+    otp_rec = PasswordResetOTP(email=email, purpose='registration', otp_code=otp_code, expires_at=expires_at)
+    db.session.add(otp_rec)
     db.session.commit()
 
     try:
-        send_otp_email(email, otp_code, purpose='Email Verification')
-    except Exception as e:
-        return jsonify({'error': f'OTP bhejne mein error: {str(e)}'}), 500
+        if not send_otp_email(email, otp_code, purpose='Email Verification'):
+            raise RuntimeError('Email provider rejected the request')
+    except Exception:
+        db.session.delete(otp_rec)
+        db.session.commit()
+        app.logger.exception('Registration OTP delivery failed')
+        return jsonify({'error': 'OTP bhejne mein dikkat hui. Thodi der baad dobara try karein.'}), 503
     return jsonify({'ok': True, 'message': '6-digit OTP aapke Gmail par bhej diya gaya hai.'})
 
 @app.route('/register', methods=['GET', 'POST'])
@@ -362,10 +379,17 @@ def register():
 
         # Verify Gmail OTP
         otp_rec = PasswordResetOTP.query.filter_by(
-            email=email, otp_code=email_otp, is_used=False
+            email=email, purpose='registration', is_used=False
         ).order_by(PasswordResetOTP.id.desc()).first()
-        if not otp_rec or otp_rec.expires_at < datetime.utcnow():
-            flash('Invalid ya expired Email OTP. Dobara Send OTP karke check karein.', 'error')
+        if not otp_rec or otp_rec.expires_at < datetime.utcnow() or otp_rec.attempts >= 5:
+            flash('Invalid, expired ya locked Email OTP. Dobara Send OTP karke check karein.', 'error')
+            return render_template('register.html'), 400
+        if not secrets.compare_digest(otp_rec.otp_code, email_otp):
+            otp_rec.attempts += 1
+            if otp_rec.attempts >= 5:
+                otp_rec.is_used = True
+            db.session.commit()
+            flash('Invalid ya expired Email OTP. Dobara try karein.', 'error')
             return render_template('register.html'), 400
 
         avatar_url = DEFAULT_AVATARS[gender]
@@ -392,16 +416,31 @@ def register():
             db.session.flush()
             shop.owner_id = user.id
             db.session.commit()
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            flash(f'Registration error: {str(e)}', 'error')
+            app.logger.exception('Registration failed')
+            flash('Registration complete nahi ho paya. Kripya dobara try karein.', 'error')
             return render_template('register.html'), 500
 
+        session.clear()
+        session.permanent = True
         session['user_id'] = user.id
         session['reg_slip_user_id'] = user.id
-        session['reg_once_pwd'] = password
         flash('Registration successful! Aapka 10-day free trial shuru ho gaya hai.', 'success')
-        return redirect(url_for('registration_slip'))
+        # Show the password only in this immediate response so the owner can print it.
+        # Never persist plaintext passwords in the signed Flask session or database.
+        response = app.make_response(render_template(
+            'registration_slip.html',
+            user=user,
+            shop=shop,
+            shop_code=f'SHOP-{shop.id:04d}' if shop else None,
+            once_pwd=password,
+            DEFAULT_AVATARS=DEFAULT_AVATARS,
+        ))
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
 
     return render_template('register.html')
 
@@ -415,25 +454,55 @@ def registration_slip():
         return redirect(url_for('login'))
     if session.get('user_id') and int(session.get('user_id')) != int(user.id):
         return redirect(url_for('dashboard'))
-    once_pwd = session.pop('reg_once_pwd', None)
     shop = db.session.get(Shop, user.shop_id) if user.shop_id else None
-    return render_template(
+    response = app.make_response(render_template(
         'registration_slip.html',
         user=user,
         shop=shop,
-        once_pwd=once_pwd,
+        shop_code=f'SHOP-{shop.id:04d}' if shop else None,
+        once_pwd=None,
         DEFAULT_AVATARS=DEFAULT_AVATARS,
-    )
+    ))
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+    response.headers['Pragma'] = 'no-cache'
+    return response
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
+        shop_code = request.form.get('shop_code', '').strip().upper()
+        employee_code = request.form.get('employee_code', '').strip().upper()
         user = User.query.filter_by(email=email).first()
-        if not user or not user.check_password(password):
-            flash('Galat email ya password.', 'error')
+        client_ip = (request.remote_addr or 'unknown')[:64]
+        attempt_key = hashlib.sha256(f'{email}|{client_ip}'.encode('utf-8')).hexdigest()
+        cutoff = datetime.utcnow() - timedelta(minutes=15)
+        attempt = LoginAttempt.query.filter_by(attempt_key=attempt_key).first()
+        if attempt and attempt.window_started_at < cutoff:
+            attempt.attempt_count = 0
+            attempt.window_started_at = datetime.utcnow()
+            db.session.commit()
+        if attempt and attempt.attempt_count >= 8:
+            flash('Bahut zyada login attempts. 15 minute baad dobara try karein.', 'error')
+            return render_template('login.html'), 429
+        identity_ok = bool(user)
+        if user and user.role == 'OWNER':
+            identity_ok = bool(user.shop_id and shop_code == f'SHOP-{user.shop_id:04d}')
+        elif user and user.role in ('COUNTER', 'INVENTORY'):
+            identity_ok = bool(user.employee_code and employee_code == user.employee_code)
+        valid_login = bool(user and identity_ok and user.is_active and user.check_password(password))
+        if not valid_login:
+            if not attempt:
+                attempt = LoginAttempt(attempt_key=attempt_key, attempt_count=0, window_started_at=datetime.utcnow())
+                db.session.add(attempt)
+            attempt.attempt_count += 1
+            db.session.commit()
+            flash('Galat email, Shop/Employee ID ya password.', 'error')
             return render_template('login.html'), 401
+        if attempt:
+            db.session.delete(attempt)
+            db.session.commit()
         session.clear()
         session.permanent = True
         session['user_id'] = user.id
@@ -459,27 +528,46 @@ def forgot_password():
 
             otp_code = f"{secrets.randbelow(900000) + 100000}"
             expires_at = datetime.utcnow() + timedelta(minutes=10)
-            db.session.add(PasswordResetOTP(email=email, otp_code=otp_code, expires_at=expires_at))
+            recent = PasswordResetOTP.query.filter(
+                PasswordResetOTP.email == email,
+                PasswordResetOTP.purpose == 'reset',
+                PasswordResetOTP.created_at >= datetime.utcnow() - timedelta(minutes=15)
+            ).count()
+            if recent >= 3:
+                flash('OTP limit poori ho gayi. 15 minute baad try karein.', 'error')
+                return render_template('forgot_password.html', step='email')
+            db.session.add(PasswordResetOTP(email=email, purpose='reset', otp_code=otp_code, expires_at=expires_at))
             db.session.commit()
             try:
-                send_otp_email(email, otp_code, purpose='Password Reset')
+                if not send_otp_email(email, otp_code, purpose='Password Reset'):
+                    raise RuntimeError('Email provider rejected the request')
                 flash('6-digit OTP aapke Gmail par bhej diya gaya hai.', 'success')
                 return render_template('forgot_password.html', step='verify', email=email)
-            except Exception as e:
-                flash(f'OTP bhejne mein error: {str(e)}', 'error')
+            except Exception:
+                app.logger.exception('Password reset OTP delivery failed')
+                PasswordResetOTP.query.filter_by(email=email, purpose='reset', otp_code=otp_code).delete(synchronize_session=False)
+                db.session.commit()
+                flash('OTP bhejne mein dikkat hui. Thodi der baad try karein.', 'error')
                 return render_template('forgot_password.html', step='email')
 
         if action == 'reset_password':
             otp_code = request.form.get('otp_code', '').strip()
             new_pw = request.form.get('new_password', '')
-            if len(new_pw) < 6:
-                flash('Password kam se kam 6 characters ka hona chahiye.', 'error')
+            if len(new_pw) < 10:
+                flash('Password kam se kam 10 characters ka hona chahiye.', 'error')
                 return render_template('forgot_password.html', step='verify', email=email)
 
             otp_rec = PasswordResetOTP.query.filter_by(
-                email=email, otp_code=otp_code, is_used=False
+                email=email, purpose='reset', is_used=False
             ).order_by(PasswordResetOTP.id.desc()).first()
-            if not otp_rec or otp_rec.expires_at < datetime.utcnow():
+            if not otp_rec or otp_rec.expires_at < datetime.utcnow() or otp_rec.attempts >= 5:
+                flash('Invalid, expired ya locked OTP. Dobara OTP request karein.', 'error')
+                return render_template('forgot_password.html', step='verify', email=email)
+            if not secrets.compare_digest(otp_rec.otp_code, otp_code):
+                otp_rec.attempts += 1
+                if otp_rec.attempts >= 5:
+                    otp_rec.is_used = True
+                db.session.commit()
                 flash('Invalid ya expired OTP. Dobara try karein.', 'error')
                 return render_template('forgot_password.html', step='verify', email=email)
 
@@ -556,55 +644,34 @@ def pos_page(user):
 
 @app.route('/api/pos/generate-upi-uri', methods=['POST'])
 @login_required(roles=['OWNER', 'COUNTER'])
-def generate_upi_uri(user):
-    data = request.get_json() or {}
-    items = data.get('items') or []
-    try:
-        discount_rupees = float(data.get('discount_rupees') or 0)
-        if not math.isfinite(discount_rupees) or discount_rupees < 0:
-            raise ValueError
-    except (TypeError, ValueError):
-        return jsonify({'error': 'Invalid discount amount.'}), 400
-    if not items:
-        return jsonify({'error': 'Cart khali hai.'}), 400
+def generate_pos_upi_qr(user):
     shop = db.session.get(Shop, user.shop_id)
-    if not shop or not shop.upi_id:
-        return jsonify({'error': 'Owner ne Settings me UPI ID set nahi kiya hai.'}), 400
-
-    subtotal_paise = 0
-    for it in items:
-        pid = int(it.get('id', 0))
-        qty = int(it.get('qty', 0))
-        if qty <= 0:
-            continue
-        p = Product.query.filter_by(id=pid, shop_id=user.shop_id).first()
-        if p:
-            subtotal_paise += p.price_paise * qty
-
-    gst_paise = int(round(subtotal_paise * ((shop.gst_percent or 0) / 100.0)))
-    disc_paise = int(round(discount_rupees * 100))
-    if disc_paise > subtotal_paise + gst_paise:
-        return jsonify({'error': 'Discount bill amount se zyada nahi ho sakta.'}), 400
-    total_paise = subtotal_paise + gst_paise - disc_paise
-    if total_paise <= 0:
-        return jsonify({'error': 'UPI QR ke liye bill amount zero nahi ho sakta.'}), 400
-    amount_str = f"{total_paise / 100:.2f}"
-
-    params = {
-        'pa': shop.upi_id,
-        'pn': shop.name,
-        'am': amount_str,
+    if not shop or not shop.upi_id or not UPI_REGEX.match(shop.upi_id.strip()):
+        return jsonify({'error': 'Settings mein pehle apni valid Shop UPI ID save karein.'}), 400
+    data = request.get_json() or {}
+    try:
+        amount = round(float(data.get('amount', 0)), 2)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid bill amount.'}), 400
+    if not math.isfinite(amount) or amount <= 0 or amount > 10000000:
+        return jsonify({'error': 'Valid bill amount enter karein.'}), 400
+    params = urllib.parse.urlencode({
+        'pa': shop.upi_id.strip(),
+        'pn': shop.name[:60],
+        'am': f'{amount:.2f}',
         'cu': 'INR',
-        'tn': 'Online Dukan Bill'
-    }
-    upi_uri = 'upi://pay?' + urllib.parse.urlencode(params)
-    return jsonify({
-        'upi_id': shop.upi_id,
-        'amount_str': amount_str,
-        'total_paise': total_paise,
-        'upi_uri': upi_uri,
-        'qr_url': f'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={urllib.parse.quote(upi_uri)}'
+        'tn': 'Online Dukaan POS Payment'
     })
+    upi_uri = 'upi://pay?' + params
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=7, border=3)
+    qr.add_data(upi_uri)
+    qr.make(fit=True)
+    image = qr.make_image(fill_color='black', back_color='white')
+    output = BytesIO()
+    image.save(output, format='PNG')
+    qr_data = 'data:image/png;base64,' + base64.b64encode(output.getvalue()).decode('ascii')
+    return jsonify({'ok': True, 'qr_data': qr_data, 'upi_id': shop.upi_id.strip(), 'amount': amount})
+
 
 @app.route('/api/pos/stock', methods=['GET'])
 @login_required(roles=['OWNER', 'COUNTER'])
@@ -733,7 +800,7 @@ def pos_checkout(user):
             profit_paise=profit_paise,
             cash_received_paise=cash_rec_paise,
             change_returned_paise=change_paise,
-            status='Pending' if payment_mode == 'UDHAAR' else 'Paid'
+            status='Pending' if payment_mode in ('UDHAAR', 'UPI') else 'Paid'
         )
         db.session.add(sale)
         db.session.flush()
@@ -772,6 +839,37 @@ def pos_checkout(user):
         'created_at': sale.created_at.strftime('%d %b %Y, %I:%M %p'),
         'stock_updates': stock_updates,
     })
+
+@app.route('/api/pos/sales/<int:sale_id>/confirm-payment', methods=['POST'])
+@login_required(roles=['OWNER', 'COUNTER'])
+def confirm_pos_payment(user, sale_id):
+    sale = Sale.query.filter_by(id=sale_id, shop_id=user.shop_id).with_for_update().first()
+    if not sale:
+        return jsonify({'error': 'Bill nahi mila.'}), 404
+    if sale.payment_mode != 'UPI':
+        return jsonify({'error': 'Sirf soundbox mode ke pending bill confirm kiye ja sakte hain.'}), 400
+    if sale.status == 'Paid':
+        return jsonify({'ok': True, 'status': 'Paid', 'already_confirmed': True})
+    if sale.status != 'Pending':
+        return jsonify({'error': 'Bill ab confirm nahi kiya ja sakta.'}), 409
+    sale.status = 'Paid'
+    db.session.commit()
+    return jsonify({'ok': True, 'status': 'Paid', 'sale_id': sale.id})
+
+@app.route('/sales/<int:sale_id>/confirm-payment', methods=['POST'])
+@login_required(roles=['OWNER', 'COUNTER'])
+def confirm_pos_payment_page(user, sale_id):
+    sale = Sale.query.filter_by(id=sale_id, shop_id=user.shop_id).with_for_update().first()
+    if not sale or sale.payment_mode != 'UPI':
+        flash('Pending soundbox bill nahi mila.', 'error')
+        return redirect(url_for('sales_page'))
+    if sale.status == 'Pending':
+        sale.status = 'Paid'
+        db.session.commit()
+        flash(f'Bill #{sale.id} payment received confirm ho gaya.', 'success')
+    else:
+        flash('Yeh bill pehle hi confirm ho chuka hai.', 'info')
+    return redirect(url_for('sales_page'))
 
 @app.route('/inventory', methods=['GET', 'POST'])
 @login_required(roles=['OWNER', 'INVENTORY'])
@@ -880,7 +978,7 @@ def customers_page(user):
     return render_template('customers.html', user=user, customers=customers, total_udhaar=round(total_udhaar, 2))
 
 @app.route('/sales')
-@login_required(roles=['OWNER'])
+@login_required(roles=['OWNER', 'COUNTER'])
 def sales_page(user):
     sales = Sale.query.filter_by(shop_id=user.shop_id).order_by(Sale.id.desc()).all()
     return render_template('sales.html', user=user, sales=sales)
@@ -905,16 +1003,31 @@ def reports_page(user):
 def staff_page(user):
     if request.method == 'POST':
         action = request.form.get('action', 'create')
+        if action == 'delete':
+            try:
+                sid = int(request.form.get('staff_id', 0))
+            except (TypeError, ValueError):
+                sid = 0
+            employee = User.query.filter_by(id=sid, shop_id=user.shop_id).first()
+            if employee and employee.role in ('COUNTER', 'INVENTORY'):
+                employee.is_active = False
+                PasswordResetOTP.query.filter_by(email=employee.email).delete(synchronize_session=False)
+                db.session.commit()
+                flash('Employee account disable kar diya gaya. Uska purana sales record safe rahega.', 'success')
+            else:
+                flash('Employee account nahi mila.', 'error')
+            return redirect(url_for('staff_page'))
+
         if action == 'reset_pw':
             sid = int(request.form.get('staff_id', 0))
             new_pw = request.form.get('new_password', '')
             st = User.query.filter_by(id=sid, shop_id=user.shop_id).first()
-            if st and st.role != 'OWNER' and len(new_pw) >= 6:
+            if st and st.role in ('COUNTER', 'INVENTORY') and st.is_active and len(new_pw) >= 10:
                 st.set_password(new_pw)
                 db.session.commit()
                 flash(f'{st.name} ka password reset ho gaya.', 'success')
             else:
-                flash('Password kam se kam 6 characters ka hona chahiye.', 'error')
+                flash('Password kam se kam 10 characters ka hona chahiye.', 'error')
             return redirect(url_for('staff_page'))
 
         name = request.form.get('name', '').strip()
@@ -928,17 +1041,23 @@ def staff_page(user):
             gender = 'other'
         if User.query.filter_by(email=email).first():
             flash('Staff email pehle se hai.', 'error')
-        elif name and email and len(password) >= 6:
+        elif not name or not email or len(password) < 10:
+            flash('Name, valid email aur kam se kam 10 character password zaroori hai.', 'error')
+        elif name and email and len(password) >= 10:
+            prefix = 'BILL' if role == 'COUNTER' else 'INV'
             st = User(
-                shop_id=user.shop_id, name=name, email=email,
-                role=role, gender=gender, avatar_url=DEFAULT_AVATARS[gender]
+                shop_id=user.shop_id, name=name, email=email, role=role,
+                gender=gender, avatar_url=DEFAULT_AVATARS[gender]
             )
             st.set_password(password)
             db.session.add(st)
+            db.session.flush()
+            # Use the immutable database user ID so removed employee IDs are never reused.
+            st.employee_code = prefix + '-' + str(st.id)
             db.session.commit()
             flash('Staff account ban gaya.', 'success')
         return redirect(url_for('staff_page'))
-    staff_list = User.query.filter(User.shop_id == user.shop_id, User.role != 'OWNER').all()
+    staff_list = User.query.filter(User.shop_id == user.shop_id, User.role.in_(('COUNTER', 'INVENTORY'))).order_by(User.id.desc()).all()
     return render_template('staff.html', user=user, staff_list=staff_list)
 
 @app.route('/profile', methods=['GET', 'POST'])
@@ -995,9 +1114,41 @@ def settings_page(user):
 
     days_left = max(0, (shop.trial_ends_at - datetime.utcnow()).days) if shop and shop.trial_ends_at else 0
     my_payments = Payment.query.filter_by(shop_id=user.shop_id).order_by(Payment.id.desc()).limit(5).all() if user.shop_id else []
-    return render_template('settings.html', user=user, shop=shop, days_left=days_left, my_payments=my_payments, razorpay_key=RAZORPAY_KEY_ID)
+    return render_template('settings.html', user=user, shop=shop, days_left=days_left, my_payments=my_payments)
 
 # ===== COUPON & MANUAL UPI SUBSCRIPTION API =====
+def get_platform_upi_id():
+    setting = PlatformSetting.query.filter_by(key='subscription_upi_id').first()
+    return (setting.value or '').strip() if setting else ''
+
+@app.route('/api/subscription/upi-qr', methods=['POST'])
+@login_required(roles=['OWNER'])
+def subscription_upi_qr(user):
+    data = request.get_json() or {}
+    plan_id = data.get('plan_id')
+    if plan_id not in PLANS:
+        return jsonify({'error': 'Invalid plan'}), 400
+    upi_id = get_platform_upi_id()
+    if not upi_id or not UPI_REGEX.match(upi_id):
+        return jsonify({'error': 'Subscription UPI ID abhi Super Admin ne set nahi ki hai.'}), 400
+    amount_paise = PLANS[plan_id]['amount_paise']
+    coupon_code = (data.get('coupon_code') or '').strip().upper()
+    if coupon_code:
+        coupon = Coupon.query.filter_by(code=coupon_code, is_active=True).first()
+        if not coupon or coupon.used_count >= coupon.max_uses or (coupon.expires_at and coupon.expires_at <= datetime.utcnow()):
+            return jsonify({'error': 'Invalid ya expired coupon code'}), 400
+        amount_paise = max(100, amount_paise - int(amount_paise * coupon.discount_percent / 100))
+    amount = amount_paise / 100
+    params = urllib.parse.urlencode({'pa': upi_id, 'pn': 'Online Dukaan', 'am': f'{amount:.2f}', 'cu': 'INR', 'tn': f'Online Dukaan Subscription {plan_id}'})
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=7, border=3)
+    qr.add_data('upi://pay?' + params)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color='black', back_color='white')
+    out = BytesIO()
+    img.save(out, format='PNG')
+    return jsonify({'ok': True, 'qr_data': 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode('ascii'), 'upi_id': upi_id, 'amount': f'{amount:.2f}', 'plan_id': plan_id})
+
+
 @app.route('/api/coupon/preview', methods=['POST'])
 @login_required(roles=['OWNER'])
 def preview_coupon(user):
@@ -1021,58 +1172,28 @@ def preview_coupon(user):
         'final_rupees': round(final_paise / 100, 2)
     })
 
-@app.route('/api/subscription/upi-qr', methods=['POST'])
-@login_required(roles=['OWNER'])
-def subscription_upi_qr(user):
-    if not SUPER_ADMIN_UPI_ID:
-        return jsonify({'error': 'Super Admin UPI ID abhi set nahi hai (Render env mein SUPER_ADMIN_UPI_ID lagayein).'}), 503
-    data = request.get_json() or {}
-    plan_id = data.get('plan_id')
-    coupon_code = (data.get('coupon_code') or '').strip().upper()
-    if plan_id not in PLANS:
-        return jsonify({'error': 'Invalid plan'}), 400
-
-    amount_paise = PLANS[plan_id]['amount_paise']
-    if coupon_code:
-        coupon = Coupon.query.filter_by(code=coupon_code, is_active=True).first()
-        if not coupon or coupon.used_count >= coupon.max_uses or (coupon.expires_at and coupon.expires_at <= datetime.utcnow()):
-            return jsonify({'error': 'Invalid ya expired coupon code'}), 400
-        discount = int(amount_paise * (coupon.discount_percent / 100))
-        amount_paise = max(100, amount_paise - discount)
-
-    amount_str = f"{amount_paise / 100:.2f}"
-    params = {
-        'pa': SUPER_ADMIN_UPI_ID,
-        'pn': 'Online Dukan Rmind',
-        'am': amount_str,
-        'cu': 'INR',
-        'tn': f'{plan_id} Shop{user.shop_id}'
-    }
-    upi_uri = 'upi://pay?' + urllib.parse.urlencode(params)
-    return jsonify({
-        'upi_id': SUPER_ADMIN_UPI_ID,
-        'amount_str': amount_str,
-        'upi_uri': upi_uri,
-        'qr_url': f'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data={urllib.parse.quote(upi_uri)}'
-    })
-
+# ===== MANUAL SUBSCRIPTION PAYMENT REQUEST (NO UPI GATEWAY) =====
 @app.route('/api/subscription/manual-submit', methods=['POST'])
 @login_required(roles=['OWNER'])
 def manual_subscription_submit(user):
     data = request.get_json() or {}
     plan_id = data.get('plan_id')
     coupon_code = (data.get('coupon_code') or '').strip().upper()
-    payer_name = (data.get('payer_name') or '').strip()[:100]
-    utr_ref = (data.get('utr_ref') or '').strip()[:64]
 
     if plan_id not in PLANS:
         return jsonify({'error': 'Invalid plan'}), 400
-    if len(payer_name) < 2:
-        return jsonify({'error': 'Jis naam se payment ki hai wo naam daalein.'}), 400
-    if len(utr_ref) < 6:
-        return jsonify({'error': 'Valid UTR / Reference number daalein.'}), 400
+
+    payer_name = (data.get('payer_name') or '').strip()[:120]
+    utr_ref = (data.get('utr_ref') or '').strip()[:64]
+    if len(payer_name) < 2 or len(utr_ref) < 6:
+        return jsonify({'error': 'Payment karne wale ka naam aur valid UTR/reference number daalein.'}), 400
     if Payment.query.filter_by(utr_ref=utr_ref).first():
-        return jsonify({'error': 'Yeh UTR number pehle hi submit ho chuka hai.'}), 409
+        return jsonify({'error': 'Yeh UTR/reference number pehle submit ho chuka hai.'}), 409
+    if not get_platform_upi_id():
+        return jsonify({'error': 'Subscription UPI ID configured nahi hai.'}), 400
+    existing = Payment.query.filter_by(shop_id=user.shop_id, plan_id=plan_id, payment_method='manual', status='pending').first()
+    if existing:
+        return jsonify({'error': 'Is plan ki ek request pehle se pending hai.'}), 409
 
     amount_paise = PLANS[plan_id]['amount_paise']
     applied_coupon = None
@@ -1086,7 +1207,7 @@ def manual_subscription_submit(user):
 
     db.session.add(Payment(
         shop_id=user.shop_id,
-        payment_method='manual_upi',
+        payment_method='manual',
         payer_name=payer_name,
         utr_ref=utr_ref,
         plan_id=plan_id,
@@ -1095,77 +1216,10 @@ def manual_subscription_submit(user):
         status='pending'
     ))
     db.session.commit()
-    return jsonify({'ok': True, 'message': 'Payment proof submit ho gaya! Admin verify karte hi aapka plan active ho jayega.'})
-
-# ===== RAZORPAY FALLBACK ROUTES =====
-@app.route('/api/subscription/create-order', methods=['POST'])
-@login_required(roles=['OWNER'])
-def create_subscription_order(user):
-    data = request.get_json() or {}
-    plan_id = data.get('plan_id')
-    coupon_code = (data.get('coupon_code') or '').strip().upper()
-    if plan_id not in PLANS:
-        return jsonify({'error': 'Invalid plan'}), 400
-    amount_paise = PLANS[plan_id]['amount_paise']
-    applied_coupon = None
-    if coupon_code:
-        coupon = Coupon.query.filter_by(code=coupon_code, is_active=True).first()
-        if not coupon or coupon.used_count >= coupon.max_uses or (coupon.expires_at and coupon.expires_at <= datetime.utcnow()):
-            return jsonify({'error': 'Invalid ya expired coupon code'}), 400
-        discount = int(amount_paise * (coupon.discount_percent / 100))
-        amount_paise = max(100, amount_paise - discount)
-        applied_coupon = coupon.code
-
-    client = get_razorpay_client()
-    if not client:
-        return jsonify({'error': 'Razorpay API keys abhi set nahi hain.'}), 503
-
-    order = client.order.create({'amount': amount_paise, 'currency': 'INR', 'payment_capture': 1})
-    db.session.add(Payment(
-        shop_id=user.shop_id, razorpay_order_id=order['id'],
-        payment_method='razorpay',
-        plan_id=plan_id, amount_paise=amount_paise,
-        coupon_code=applied_coupon, status='created'
-    ))
-    db.session.commit()
-    return jsonify({'order_id': order['id'], 'amount': amount_paise, 'currency': 'INR', 'key_id': RAZORPAY_KEY_ID, 'applied_coupon': applied_coupon})
-
-@app.route('/api/subscription/verify', methods=['POST'])
-@login_required(roles=['OWNER'])
-def verify_subscription(user):
-    data = request.get_json() or {}
-    order_id = data.get('razorpay_order_id', '')
-    payment_id = data.get('razorpay_payment_id', '')
-    signature = data.get('razorpay_signature', '')
-    body = f"{order_id}|{payment_id}".encode()
-    expected = hmac.new(RAZORPAY_KEY_SECRET.encode(), body, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, signature):
-        return jsonify({'error': 'Payment signature verification failed'}), 400
-
-    payment = Payment.query.filter_by(razorpay_order_id=order_id, shop_id=user.shop_id).first()
-    if not payment:
-        return jsonify({'error': 'Order not found'}), 404
-    if payment.status == 'paid':
-        shop_existing = db.session.get(Shop, user.shop_id)
-        return jsonify({
-            'ok': True,
-            'already_processed': True,
-            'active_until': shop_existing.subscription_active_until.isoformat() if (shop_existing and shop_existing.subscription_active_until) else None
-        })
-    payment.razorpay_payment_id = payment_id
-    payment.status = 'paid'
-
-    shop = db.session.get(Shop, user.shop_id)
-    now = datetime.utcnow()
-    base_date = shop.subscription_active_until if (shop.subscription_active_until and shop.subscription_active_until > now) else now
-    shop.subscription_active_until = base_date + timedelta(days=PLANS[payment.plan_id]['days'])
-    shop.plan_type = payment.plan_id
-    if payment.coupon_code:
-        c = Coupon.query.filter_by(code=payment.coupon_code).first()
-        if c:
-            c.used_count += 1
-    db.session.commit()
-    return jsonify({'ok': True, 'active_until': shop.subscription_active_until.isoformat()})
+    return jsonify({
+        'ok': True,
+        'message': 'Payment details submit ho gayi hain. Super Admin UTR verify karke approve karega.'
+    })
 
 # ===== PRIVATE SUPER ADMIN PAGE =====
 @app.route('/super-admin/coupons', methods=['GET', 'POST'])
@@ -1174,11 +1228,32 @@ def manage_coupons(user):
     if request.method == 'POST':
         action = request.form.get('action', 'create')
 
+        if action == 'save_subscription_upi':
+            upi_id = request.form.get('subscription_upi_id', '').strip()
+            if upi_id and not UPI_REGEX.match(upi_id):
+                flash('Valid platform UPI ID daalein.', 'error')
+                return redirect(url_for('manage_coupons'))
+            setting = PlatformSetting.query.filter_by(key='subscription_upi_id').first()
+            if not setting:
+                setting = PlatformSetting(key='subscription_upi_id', value=upi_id)
+                db.session.add(setting)
+            else:
+                setting.value = upi_id
+            db.session.commit()
+            flash('Subscription UPI ID save ho gayi.', 'success')
+            return redirect(url_for('manage_coupons'))
+
         if action == 'approve_payment':
-            pay_id = int(request.form.get('payment_id', 0))
-            pay = db.session.get(Payment, pay_id)
-            if pay and pay.status == 'pending' and pay.plan_id in PLANS:
+            try:
+                pay_id = int(request.form.get('payment_id', 0))
+            except (TypeError, ValueError):
+                pay_id = 0
+            pay = db.session.query(Payment).filter_by(id=pay_id).with_for_update().first()
+            if pay and pay.payment_method == 'manual' and pay.status == 'pending' and pay.plan_id in PLANS and pay.payer_name and pay.utr_ref:
                 shop = db.session.get(Shop, pay.shop_id)
+                if not shop:
+                    flash('Shop record nahi mila; payment approve nahi hui.', 'error')
+                    return redirect(url_for('manage_coupons'))
                 now = datetime.utcnow()
                 # Purane subscription ke bache hue din mein naye plan ke din add (stack) karo
                 base_date = shop.subscription_active_until if (shop.subscription_active_until and shop.subscription_active_until > now) else now
@@ -1196,9 +1271,12 @@ def manage_coupons(user):
             return redirect(url_for('manage_coupons'))
 
         if action == 'reject_payment':
-            pay_id = int(request.form.get('payment_id', 0))
-            pay = db.session.get(Payment, pay_id)
-            if pay and pay.status == 'pending':
+            try:
+                pay_id = int(request.form.get('payment_id', 0))
+            except (TypeError, ValueError):
+                pay_id = 0
+            pay = db.session.query(Payment).filter_by(id=pay_id).with_for_update().first()
+            if pay and pay.payment_method == 'manual' and pay.status == 'pending':
                 pay.status = 'rejected'
                 pay.verified_at = datetime.utcnow()
                 db.session.commit()
@@ -1296,6 +1374,7 @@ def manage_coupons(user):
         coupons=coupons,
         owners=owners,
         pending_payments=pending_payments,
+        subscription_upi_id=get_platform_upi_id(),
         shop_map=shop_map,
         owner_by_shop=owner_by_shop,
         owner_stats=owner_stats,
@@ -1305,6 +1384,10 @@ def ensure_columns():
     """Safely adds new columns on existing PostgreSQL/SQLite tables without dropping data."""
     alter_statements = [
         "ALTER TABLE users ADD COLUMN phone VARCHAR(20)",
+        "ALTER TABLE users ADD COLUMN employee_code VARCHAR(24)",
+        "ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE password_reset_otps ADD COLUMN purpose VARCHAR(20) NOT NULL DEFAULT 'registration'",
+        "ALTER TABLE password_reset_otps ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE shops ADD COLUMN address VARCHAR(240)",
         "ALTER TABLE shops ADD COLUMN city VARCHAR(100)",
         "ALTER TABLE shops ADD COLUMN district VARCHAR(100)",
@@ -1322,6 +1405,22 @@ def ensure_columns():
             db.session.commit()
         except Exception:
             db.session.rollback()
+
+    # Backfill IDs for staff accounts created before employee_code was introduced.
+    # Codes use immutable user primary keys, so removed IDs are never reassigned.
+    try:
+        legacy_staff = User.query.filter(
+            User.role.in_(('COUNTER', 'INVENTORY')),
+            User.employee_code.is_(None)
+        ).all()
+        for employee in legacy_staff:
+            prefix = 'BILL' if employee.role == 'COUNTER' else 'INV'
+            employee.employee_code = f'{prefix}-{employee.id}'
+        if legacy_staff:
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('Employee ID backfill failed')
 
 def init_db():
     with app.app_context():

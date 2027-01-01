@@ -210,43 +210,22 @@
       color: #0f172a;
     }
 
-    /* Mint Green Login Password Card */
     .pwd-box {
-      border: 1.5px solid #bbf7d0;
-      background: #ecfdf5;
-      border-radius: 18px;
-      padding: 18px 22px;
+      border: 1.5px solid #fbbf24;
+      background: #fffbeb;
+      border-radius: 14px;
+      padding: 14px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
     }
-
-    .pwd-left h3 {
-      font-size: 0.85rem;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #15803d;
-      margin-bottom: 4px;
-    }
-
-    .pwd-note {
-      font-size: 0.82rem;
-      color: #475569;
-    }
-
+    .pwd-box h3 { font-size: .82rem; color: #92400e; margin-bottom: 4px; }
+    .pwd-note { font-size: .78rem; color: #78350f; }
     .pwd-value {
-      font-size: 1.25rem;
-      font-weight: 800;
-      letter-spacing: 0.1em;
-      color: #14532d;
-      background: #ffffff;
-      border: 1px solid #86efac;
-      padding: 8px 16px;
-      border-radius: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      white-space: nowrap;
+      font: 800 1.05rem ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #78350f; background: #fff; border: 1px solid #f59e0b;
+      border-radius: 8px; padding: 8px 12px; overflow-wrap: anywhere;
     }
 
     /* 5 Feature Icon Cards */
@@ -346,14 +325,14 @@
       }
       .banner { padding: 24px 20px 34px; }
       .panel { padding: 18px 22px; gap: 12px; }
-      .profile-row, .detail-card, .pwd-box { padding: 12px 14px; }
+      .profile-row, .detail-card { padding: 12px 14px; }
       .footer { padding: 16px; }
       .icon-strip { gap: 7px; }
       .icon-item { padding: 10px 5px; }
       .actions, .no-print {
         display: none !important;
       }
-      .top-stripe, .banner, .banner-logo, .success-pill, .panel, .profile-row, .detail-card, .pwd-box, .pwd-value, .icon-item, .footer {
+      .top-stripe, .banner, .banner-logo, .success-pill, .panel, .profile-row, .detail-card, .icon-item, .footer {
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
@@ -417,20 +396,23 @@
         </div>
       </div>
 
-      <!-- Password Box -->
-      <div class="pwd-box">
-        <div class="pwd-left">
-          <h3>🔒 Login Password</h3>
-          {% if once_pwd %}
-            <p class="pwd-note">Ise safe jagah save kar lein. Database mein sirf hashed password save hota hai.</p>
-          {% else %}
-            <p class="pwd-note">Security ke liye password hide kiya gaya hai. Zaroorat ho toh Forgot Password use karein.</p>
-          {% endif %}
+      <div class="pwd-box" style="border-color:#67e8f9;background:#ecfeff;">
+        <div>
+          <h3 style="color:#155e75;">🏪 Owner Shop Login ID</h3>
+          <p class="pwd-note" style="color:#164e63;">Login ke liye registered email, Shop ID aur password use karein.</p>
         </div>
-        <div class="pwd-value">
-          {% if once_pwd %}{{ once_pwd }}{% else %}••••••••{% endif %}
-        </div>
+        <div class="pwd-value" style="color:#164e63;border-color:#06b6d4;">{{ shop_code or '—' }}</div>
       </div>
+
+      {% if once_pwd %}
+      <div class="pwd-box">
+        <div>
+          <h3>🔐 Owner Login Password</h3>
+          <p class="pwd-note">Is slip ko surakshit rakhein. Password bhoolne par Forgot Password se naya password banayein.</p>
+        </div>
+        <div class="pwd-value">{{ once_pwd }}</div>
+      </div>
+      {% endif %}
 
       <!-- Feature Icon Strip -->
       <div class="icon-strip">
