@@ -2,6 +2,13 @@
 {% block title %}Super Admin — Payments, Coupons & Owners{% endblock %}
 {% block content %}
   <h1>Super Admin — Payments, Coupons & Owners</h1>
+  <div class="card purple-border" style="margin-bottom:20px;"><h3>Platform Subscription UPI</h3>
+    <p style="color:var(--muted);">Yeh UPI ID subscription ke liye hai; shop POS UPI se alag.</p>
+    <form method="POST" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="save_subscription_upi">
+      <div style="flex:1;min-width:220px;"><label>Platform UPI ID</label><input name="subscription_upi_id" value="{{ subscription_upi_id }}" placeholder="yourname@bank"></div>
+      <button class="btn-gradient" type="submit">Save UPI ID</button>
+    </form></div>
 
   <!-- ===== PENDING MANUAL SUBSCRIPTION REQUESTS ===== -->
   <div class="card purple-border" style="margin-bottom:20px;">
@@ -18,7 +25,7 @@
             <th>Shop & Owner</th>
             <th>Phone</th>
             <th>Plan & Amount</th>
-            <th>Payment Mode</th>
+            <th>Paid By / UTR</th>
             <th>Request Date</th>
             <th>Action</th>
           </tr>
@@ -44,7 +51,7 @@
                 {% if pay.coupon_code %}<span style="color:var(--pink);">({{ pay.coupon_code }})</span>{% endif %}
               </div>
             </td>
-            <td><strong style="color:#fff;">Manual (outside app)</strong></td>
+            <td><strong>{{ pay.payer_name or '—' }}</strong><div style="font-size:.8rem;color:var(--muted);">UTR: {{ pay.utr_ref or '—' }}</div></td>
             <td>{{ pay.created_at.strftime('%d %b %Y %I:%M %p') if pay.created_at else '—' }}</td>
             <td>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
