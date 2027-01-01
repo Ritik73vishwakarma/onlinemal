@@ -16,11 +16,11 @@
   </div>
   <div class="card">
     <table>
-      <tr><th>Avatar</th><th>Name</th><th>Email</th><th>Role</th><th>Reset Password</th></tr>
+      <tr><th>Avatar</th><th>Name</th><th>Email</th><th>Employee ID</th><th>Role</th><th>Reset Password</th><th>Remove</th></tr>
       {% for s in staff_list %}
       <tr>
         <td><img src="{{ s.avatar_url }}" class="nav-avatar"></td>
-        <td>{{ s.name }}</td><td>{{ s.email }}</td><td><span class="badge cyan">{{ s.role }}</span></td>
+        <td>{{ s.name }}</td><td>{{ s.email }}</td><td><strong>{{ s.employee_code or '—' }}</strong></td><td><span class="badge cyan">{{ s.role }}</span></td>
         <td>
           <form method="POST" style="display:flex;gap:6px;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -28,6 +28,14 @@
             <input type="hidden" name="staff_id" value="{{ s.id }}">
             <input type="password" name="new_password" placeholder="New password" minlength="6" style="width:140px;" required>
             <button class="btn-outline btn-sm" type="submit">Reset</button>
+          </form>
+        </td>
+        <td>
+          <form method="POST" onsubmit="return confirm('Remove this employee?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="staff_id" value="{{ s.id }}">
+            <button class="btn-outline btn-sm" type="submit">Remove</button>
           </form>
         </td>
       </tr>
