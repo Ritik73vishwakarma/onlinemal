@@ -387,10 +387,17 @@ def register():
 
         # Verify Gmail OTP
         otp_rec = PasswordResetOTP.query.filter_by(
-            email=email, purpose='registration', otp_code=email_otp, is_used=False
+            email=email, purpose='registration', is_used=False
         ).order_by(PasswordResetOTP.id.desc()).first()
-        if not otp_rec or otp_rec.expires_at < datetime.utcnow():
-            flash('Invalid ya expired Email OTP. Dobara Send OTP karke check karein.', 'error')
+        if not otp_rec or otp_rec.expires_at < datetime.utcnow() or otp_rec.attempts >= 5:
+            flash('Invalid, expired ya locked Email OTP. Dobara Send OTP karke check karein.', 'error')
+            return render_template('register.html'), 400
+        if not secrets.compare_digest(otp_rec.otp_code, email_otp):
+            otp_rec.attempts += 1
+            if otp_rec.attempts >= 5:
+                otp_rec.is_used = True
+            db.session.commit()
+            flash('Invalid ya expired Email OTP. Dobara try karein.', 'error')
             return render_template('register.html'), 400
 
         avatar_url = DEFAULT_AVATARS[gender]
@@ -553,12 +560,12 @@ def forgot_password():
         if action == 'reset_password':
             otp_code = request.form.get('otp_code', '').strip()
             new_pw = request.form.get('new_password', '')
-            if len(new_pw) < 6:
-                flash('Password kam se kam 6 characters ka hona chahiye.', 'error')
+            if len(new_pw) < 10:
+                flash('Password kam se kam 10 characters ka hona chahiye.', 'error')
                 return render_template('forgot_password.html', step='verify', email=email)
 
             otp_rec = PasswordResetOTP.query.filter_by(
-                email=email, purpose='reset', otp_code=otp_code, is_used=False
+                email=email, purpose='reset', is_used=False
             ).order_by(PasswordResetOTP.id.desc()).first()
             if not otp_rec or otp_rec.expires_at < datetime.utcnow() or otp_rec.attempts >= 5:
                 flash('Invalid, expired ya locked OTP. Dobara OTP request karein.', 'error')
@@ -1031,7 +1038,9 @@ def staff_page(user):
             gender = 'other'
         if User.query.filter_by(email=email).first():
             flash('Staff email pehle se hai.', 'error')
-        elif name and email and len(password) >= 6:
+        elif not name or not email or len(password) < 10:
+            flash('Name, valid email aur kam se kam 10 character password zaroori hai.', 'error')
+        elif name and email and len(password) >= 10:
             prefix = 'BILL' if role == 'COUNTER' else 'INV'
             st = User(
                 shop_id=user.shop_id, name=name, email=email, role=role,
