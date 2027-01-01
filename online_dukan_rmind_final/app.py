@@ -336,6 +336,11 @@ def register_send_otp():
 def register():
     if request.method == 'POST':
         shop_name = request.form.get('shop_name', '').strip()
+        shop_address = request.form.get('shop_address', '').strip()[:240]
+        shop_city = request.form.get('shop_city', '').strip()[:100]
+        shop_district = request.form.get('shop_district', '').strip()[:100]
+        shop_state = request.form.get('shop_state', '').strip()[:100]
+        shop_pincode = request.form.get('shop_pincode', '').strip()[:10]
         name = request.form.get('name', '').strip()
         phone = request.form.get('phone', '').strip()[:20]
         email = request.form.get('email', '').strip().lower()
@@ -345,8 +350,8 @@ def register():
         if gender not in DEFAULT_AVATARS:
             gender = 'other'
 
-        if not all([shop_name, name, phone, email, email_otp, password]):
-            flash('Saari fields bharna zaroori hai (Phone aur Email OTP sahit).', 'error')
+        if not all([shop_name, shop_address, shop_city, shop_district, shop_state, shop_pincode, name, phone, email, email_otp, password]):
+            flash('Shop aur owner ki saari zaroori details bharein (address, city, district, state aur PIN sahit).', 'error')
             return render_template('register.html'), 400
         if len(password) < 10:
             flash('Password kam se kam 10 characters ka hona chahiye.', 'error')
@@ -375,7 +380,7 @@ def register():
 
         try:
             otp_rec.is_used = True
-            shop = Shop(name=shop_name)
+            shop = Shop(name=shop_name, address=shop_address, city=shop_city, district=shop_district, state=shop_state, pincode=shop_pincode)
             db.session.add(shop)
             db.session.flush()
             user = User(
@@ -1274,6 +1279,15 @@ def manage_coupons(user):
     pending_payments = Payment.query.filter_by(status='pending').order_by(Payment.id.desc()).all()
     shops = Shop.query.all()
     shop_map = {s.id: s for s in shops}
+    owner_stats = {}
+    for owner in owners:
+        sid = owner.shop_id
+        owner_stats[owner.id] = {
+            'products': Product.query.filter_by(shop_id=sid).count() if sid else 0,
+            'customers': Customer.query.filter_by(shop_id=sid).count() if sid else 0,
+            'sales': Sale.query.filter_by(shop_id=sid).count() if sid else 0,
+            'payments': Payment.query.filter_by(shop_id=sid).count() if sid else 0,
+        }
     owner_by_shop = {o.shop_id: o for o in owners if o.shop_id}
 
     return render_template(
@@ -1284,12 +1298,18 @@ def manage_coupons(user):
         pending_payments=pending_payments,
         shop_map=shop_map,
         owner_by_shop=owner_by_shop,
+        owner_stats=owner_stats,
     )
 
 def ensure_columns():
     """Safely adds new columns on existing PostgreSQL/SQLite tables without dropping data."""
     alter_statements = [
         "ALTER TABLE users ADD COLUMN phone VARCHAR(20)",
+        "ALTER TABLE shops ADD COLUMN address VARCHAR(240)",
+        "ALTER TABLE shops ADD COLUMN city VARCHAR(100)",
+        "ALTER TABLE shops ADD COLUMN district VARCHAR(100)",
+        "ALTER TABLE shops ADD COLUMN state VARCHAR(100)",
+        "ALTER TABLE shops ADD COLUMN pincode VARCHAR(10)",
         "ALTER TABLE payments ADD COLUMN payment_method VARCHAR(20) DEFAULT 'manual_upi'",
         "ALTER TABLE payments ADD COLUMN payer_name VARCHAR(100)",
         "ALTER TABLE payments ADD COLUMN utr_ref VARCHAR(64)",
