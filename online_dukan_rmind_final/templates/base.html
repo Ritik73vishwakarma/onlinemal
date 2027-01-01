@@ -70,6 +70,9 @@
           <img src="{{ current_user.avatar_url }}" alt="Avatar" class="nav-avatar" onerror="this.style.display='none'">
           <span class="nav-full">{{ current_user.name }}</span>
         </a>
+        <button id="installAppBtn" style="display: none;" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow-md flex items-center gap-2 transition">
+        <span>📲</span> Install App
+        </button>
         <a href="{{ url_for('logout') }}" class="nav-item" title="Logout">
           <span class="nav-letter">L</span><span class="nav-full">Logout</span>
         </a>
