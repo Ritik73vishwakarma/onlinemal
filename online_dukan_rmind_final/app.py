@@ -201,9 +201,11 @@ def login_required(roles=None):
         @wraps(f)
         def wrapped(*args, **kwargs):
             user = get_current_user()
-            if not user:
+            if not user or not user.is_active:
+                session.clear()
                 if request.path.startswith('/api/'):
                     return jsonify({'error': 'Authentication required'}), 401
+                flash('Account disable ya unavailable hai. Owner se sampark karein.', 'error')
                 return redirect(url_for('login'))
             if roles and user.role not in roles:
                 if request.path.startswith('/api/'):
