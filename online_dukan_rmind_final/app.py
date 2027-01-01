@@ -31,11 +31,6 @@ try:
 except ImportError:
     cloudinary = None
 
-try:
-    import razorpay
-except ImportError:
-    razorpay = None
-
 from models import db, Shop, User, Product, Customer, Sale, SaleItem, Coupon, Payment, PasswordResetOTP, LoginAttempt
 
 load_dotenv()
@@ -87,8 +82,6 @@ MAIL_APP_PASSWORD = os.getenv('MAIL_APP_PASSWORD', '').replace(' ', '').strip()
 SUPER_ADMIN_UPI_ID = os.getenv('SUPER_ADMIN_UPI_ID', '').strip()
 
 # ===== RAZORPAY CONFIGURATION =====
-RAZORPAY_KEY_ID = os.getenv('RAZORPAY_KEY_ID', '').strip()
-RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET', '').strip()
 GOOGLE_SITE_VERIFICATION = os.getenv('GOOGLE_SITE_VERIFICATION', '').strip()
 
 PLANS = {
@@ -184,11 +177,6 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = 'Verification') 
         server.login(MAIL_USERNAME, MAIL_APP_PASSWORD)
         server.sendmail(MAIL_USERNAME, to_email, msg.as_string())
     return True
-
-def get_razorpay_client():
-    if razorpay and RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET and not RAZORPAY_KEY_ID.startswith('rzp_test_XXXX'):
-        return razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
-    return None
 
 def get_current_user():
     uid = session.get('user_id')
@@ -1142,58 +1130,27 @@ def preview_coupon(user):
         'final_rupees': round(final_paise / 100, 2)
     })
 
-@app.route('/api/subscription/upi-qr', methods=['POST'])
-@login_required(roles=['OWNER'])
-def subscription_upi_qr(user):
-    if not SUPER_ADMIN_UPI_ID:
-        return jsonify({'error': 'Super Admin UPI ID abhi set nahi hai (Render env mein SUPER_ADMIN_UPI_ID lagayein).'}), 503
-    data = request.get_json() or {}
-    plan_id = data.get('plan_id')
-    coupon_code = (data.get('coupon_code') or '').strip().upper()
-    if plan_id not in PLANS:
-        return jsonify({'error': 'Invalid plan'}), 400
-
-    amount_paise = PLANS[plan_id]['amount_paise']
-    if coupon_code:
-        coupon = Coupon.query.filter_by(code=coupon_code, is_active=True).first()
-        if not coupon or coupon.used_count >= coupon.max_uses or (coupon.expires_at and coupon.expires_at <= datetime.utcnow()):
-            return jsonify({'error': 'Invalid ya expired coupon code'}), 400
-        discount = int(amount_paise * (coupon.discount_percent / 100))
-        amount_paise = max(100, amount_paise - discount)
-
-    amount_str = f"{amount_paise / 100:.2f}"
-    params = {
-        'pa': SUPER_ADMIN_UPI_ID,
-        'pn': 'Online Dukan Rmind',
-        'am': amount_str,
-        'cu': 'INR',
-        'tn': f'{plan_id} Shop{user.shop_id}'
-    }
-    upi_uri = 'upi://pay?' + urllib.parse.urlencode(params)
-    return jsonify({
-        'upi_id': SUPER_ADMIN_UPI_ID,
-        'amount_str': amount_str,
-        'upi_uri': upi_uri,
-        'qr_url': f'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data={urllib.parse.quote(upi_uri)}'
-    })
-
+# ===== MANUAL SUBSCRIPTION PAYMENT REQUEST (NO UPI GATEWAY) =====
 @app.route('/api/subscription/manual-submit', methods=['POST'])
 @login_required(roles=['OWNER'])
 def manual_subscription_submit(user):
     data = request.get_json() or {}
     plan_id = data.get('plan_id')
     coupon_code = (data.get('coupon_code') or '').strip().upper()
-    payer_name = (data.get('payer_name') or '').strip()[:100]
-    utr_ref = (data.get('utr_ref') or '').strip()[:64]
 
     if plan_id not in PLANS:
         return jsonify({'error': 'Invalid plan'}), 400
-    if len(payer_name) < 2:
-        return jsonify({'error': 'Jis naam se payment ki hai wo naam daalein.'}), 400
-    if len(utr_ref) < 6:
-        return jsonify({'error': 'Valid UTR / Reference number daalein.'}), 400
-    if Payment.query.filter_by(utr_ref=utr_ref).first():
-        return jsonify({'error': 'Yeh UTR number pehle hi submit ho chuka hai.'}), 409
+
+    # Avoid multiple outstanding requests for the same shop and plan.
+    existing = Payment.query.filter_by(
+        shop_id=user.shop_id, plan_id=plan_id, payment_method='manual',
+        status='pending'
+    ).first()
+    if existing:
+        return jsonify({
+            'ok': True,
+            'message': 'Aapki payment approval request pehle se pending hai. Admin approval ka intezar karein.'
+        })
 
     amount_paise = PLANS[plan_id]['amount_paise']
     applied_coupon = None
@@ -1207,103 +1164,18 @@ def manual_subscription_submit(user):
 
     db.session.add(Payment(
         shop_id=user.shop_id,
-        payment_method='manual_upi',
-        payer_name=payer_name,
-        utr_ref=utr_ref,
+        payment_method='manual',
+        payer_name=user.name,
         plan_id=plan_id,
         amount_paise=amount_paise,
         coupon_code=applied_coupon,
         status='pending'
     ))
     db.session.commit()
-    return jsonify({'ok': True, 'message': 'Payment proof submit ho gaya! Admin verify karte hi aapka plan active ho jayega.'})
-
-# ===== RAZORPAY FALLBACK ROUTES =====
-@app.route('/api/subscription/create-order', methods=['POST'])
-@login_required(roles=['OWNER'])
-def create_subscription_order(user):
-    data = request.get_json() or {}
-    plan_id = data.get('plan_id')
-    coupon_code = (data.get('coupon_code') or '').strip().upper()
-    if plan_id not in PLANS:
-        return jsonify({'error': 'Invalid plan'}), 400
-    amount_paise = PLANS[plan_id]['amount_paise']
-    applied_coupon = None
-    if coupon_code:
-        coupon = Coupon.query.filter_by(code=coupon_code, is_active=True).first()
-        if not coupon or coupon.used_count >= coupon.max_uses or (coupon.expires_at and coupon.expires_at <= datetime.utcnow()):
-            return jsonify({'error': 'Invalid ya expired coupon code'}), 400
-        discount = int(amount_paise * (coupon.discount_percent / 100))
-        amount_paise = max(100, amount_paise - discount)
-        applied_coupon = coupon.code
-
-    client = get_razorpay_client()
-    if not client:
-        return jsonify({'error': 'Razorpay API keys abhi set nahi hain.'}), 503
-
-    order = client.order.create({'amount': amount_paise, 'currency': 'INR', 'payment_capture': 1})
-    db.session.add(Payment(
-        shop_id=user.shop_id, razorpay_order_id=order['id'],
-        payment_method='razorpay',
-        plan_id=plan_id, amount_paise=amount_paise,
-        coupon_code=applied_coupon, status='created'
-    ))
-    db.session.commit()
-    return jsonify({'order_id': order['id'], 'amount': amount_paise, 'currency': 'INR', 'key_id': RAZORPAY_KEY_ID, 'applied_coupon': applied_coupon})
-
-@app.route('/api/subscription/verify', methods=['POST'])
-@login_required(roles=['OWNER'])
-def verify_subscription(user):
-    data = request.get_json() or {}
-    order_id = data.get('razorpay_order_id', '')
-    payment_id = data.get('razorpay_payment_id', '')
-    signature = data.get('razorpay_signature', '')
-    body = f"{order_id}|{payment_id}".encode()
-    expected = hmac.new(RAZORPAY_KEY_SECRET.encode(), body, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, signature):
-        return jsonify({'error': 'Payment signature verification failed'}), 400
-
-    payment = Payment.query.filter_by(razorpay_order_id=order_id, shop_id=user.shop_id).first()
-    if not payment:
-        return jsonify({'error': 'Order not found'}), 404
-    if payment.plan_id not in PLANS:
-        return jsonify({'error': 'Invalid plan on this order.'}), 400
-    if payment.status == 'paid':
-        shop_existing = db.session.get(Shop, user.shop_id)
-        return jsonify({
-            'ok': True,
-            'already_processed': True,
-            'active_until': shop_existing.subscription_active_until.isoformat() if (shop_existing and shop_existing.subscription_active_until) else None
-        })
-    if payment.payment_method != 'razorpay' or payment.status != 'created':
-        return jsonify({'error': 'Order is not eligible for verification.'}), 409
-    if not RAZORPAY_KEY_SECRET:
-        return jsonify({'error': 'Payment verification is not configured.'}), 503
-    try:
-        provider_payment = get_razorpay_client().payment.fetch(payment_id)
-        if (provider_payment.get('order_id') != order_id
-                or int(provider_payment.get('amount', -1)) != payment.amount_paise
-                or provider_payment.get('currency') != 'INR'
-                or provider_payment.get('status') != 'captured'):
-            return jsonify({'error': 'Payment provider status does not match this order.'}), 400
-    except Exception:
-        app.logger.exception('Razorpay payment fetch/verification failed')
-        return jsonify({'error': 'Payment could not be verified with provider.'}), 503
-
-    payment.razorpay_payment_id = payment_id
-    payment.status = 'paid'
-
-    shop = db.session.get(Shop, user.shop_id)
-    now = datetime.utcnow()
-    base_date = shop.subscription_active_until if (shop.subscription_active_until and shop.subscription_active_until > now) else now
-    shop.subscription_active_until = base_date + timedelta(days=PLANS[payment.plan_id]['days'])
-    shop.plan_type = payment.plan_id
-    if payment.coupon_code:
-        c = Coupon.query.filter_by(code=payment.coupon_code).first()
-        if c:
-            c.used_count += 1
-    db.session.commit()
-    return jsonify({'ok': True, 'active_until': shop.subscription_active_until.isoformat()})
+    return jsonify({
+        'ok': True,
+        'message': 'Approval request submit ho gayi. Payment receive hone ki pushti ke baad Super Admin aapka plan activate karega.'
+    })
 
 # ===== PRIVATE SUPER ADMIN PAGE =====
 @app.route('/super-admin/coupons', methods=['GET', 'POST'])
@@ -1313,10 +1185,16 @@ def manage_coupons(user):
         action = request.form.get('action', 'create')
 
         if action == 'approve_payment':
-            pay_id = int(request.form.get('payment_id', 0))
-            pay = db.session.get(Payment, pay_id)
-            if pay and pay.status == 'pending' and pay.plan_id in PLANS:
+            try:
+                pay_id = int(request.form.get('payment_id', 0))
+            except (TypeError, ValueError):
+                pay_id = 0
+            pay = db.session.query(Payment).filter_by(id=pay_id).with_for_update().first()
+            if pay and pay.payment_method == 'manual' and pay.status == 'pending' and pay.plan_id in PLANS:
                 shop = db.session.get(Shop, pay.shop_id)
+                if not shop:
+                    flash('Shop record nahi mila; payment approve nahi hui.', 'error')
+                    return redirect(url_for('manage_coupons'))
                 now = datetime.utcnow()
                 # Purane subscription ke bache hue din mein naye plan ke din add (stack) karo
                 base_date = shop.subscription_active_until if (shop.subscription_active_until and shop.subscription_active_until > now) else now
@@ -1334,9 +1212,12 @@ def manage_coupons(user):
             return redirect(url_for('manage_coupons'))
 
         if action == 'reject_payment':
-            pay_id = int(request.form.get('payment_id', 0))
-            pay = db.session.get(Payment, pay_id)
-            if pay and pay.status == 'pending':
+            try:
+                pay_id = int(request.form.get('payment_id', 0))
+            except (TypeError, ValueError):
+                pay_id = 0
+            pay = db.session.query(Payment).filter_by(id=pay_id).with_for_update().first()
+            if pay and pay.payment_method == 'manual' and pay.status == 'pending':
                 pay.status = 'rejected'
                 pay.verified_at = datetime.utcnow()
                 db.session.commit()
