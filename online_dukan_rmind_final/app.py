@@ -982,21 +982,15 @@ def staff_page(user):
             flash('Staff email pehle se hai.', 'error')
         elif name and email and len(password) >= 6:
             prefix = 'BILL' if role == 'COUNTER' else 'INV'
-            rows = User.query.filter_by(shop_id=user.shop_id, role=role).with_entities(User.employee_code).all()
-            nums = []
-            for row in rows:
-                code = row[0] or ''
-                match = re.fullmatch(prefix + r'-(\d+)', code)
-                if match:
-                    nums.append(int(match.group(1)))
-            employee_code = prefix + '-' + str(max(nums, default=0) + 1)
             st = User(
-                shop_id=user.shop_id, employee_code=employee_code,
-                name=name, email=email, role=role, gender=gender,
-                avatar_url=DEFAULT_AVATARS[gender]
+                shop_id=user.shop_id, name=name, email=email, role=role,
+                gender=gender, avatar_url=DEFAULT_AVATARS[gender]
             )
             st.set_password(password)
             db.session.add(st)
+            db.session.flush()
+            # Use the immutable database user ID so removed employee IDs are never reused.
+            st.employee_code = prefix + '-' + str(st.id)
             db.session.commit()
             flash('Staff account ban gaya.', 'success')
         return redirect(url_for('staff_page'))
