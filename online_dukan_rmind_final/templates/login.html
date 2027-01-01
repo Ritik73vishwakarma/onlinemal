@@ -63,14 +63,14 @@
       </div>
       <div class="login-flip-stage">
         <div class="login-flip-inner" id="loginFlip">
-          <!-- Owner face: Super Admin also signs in from this section. -->
+          <!-- Owner login face -->
           <section class="login-face owner" aria-label="Owner login">
             <h2>👑 Owner Login</h2>
-            <p class="face-hint">Super Admin bhi yahin se login karein.</p>
+            <p class="face-hint">Apne shop account mein login karein.</p>
             <form method="POST" action="{{ url_for('login') }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <p>
-                <label for="owner-email">Owner / Super Admin Email</label>
+                <label for="owner-email">Owner Email</label>
                 <input id="owner-email" type="email" name="email" autocomplete="username" required>
               </p>
               <p>
