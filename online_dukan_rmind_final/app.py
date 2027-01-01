@@ -33,7 +33,7 @@ try:
 except ImportError:
     cloudinary = None
 
-from models import db, Shop, User, Product, Customer, Sale, SaleItem, Coupon, Payment, PasswordResetOTP, LoginAttempt
+from models import db, Shop, User, Product, Customer, Sale, SaleItem, Coupon, Payment, PasswordResetOTP, LoginAttempt, PlatformSetting
 
 load_dotenv()
 
@@ -1117,6 +1117,38 @@ def settings_page(user):
     return render_template('settings.html', user=user, shop=shop, days_left=days_left, my_payments=my_payments)
 
 # ===== COUPON & MANUAL UPI SUBSCRIPTION API =====
+def get_platform_upi_id():
+    setting = PlatformSetting.query.filter_by(key='subscription_upi_id').first()
+    return (setting.value or '').strip() if setting else ''
+
+@app.route('/api/subscription/upi-qr', methods=['POST'])
+@login_required(roles=['OWNER'])
+def subscription_upi_qr(user):
+    data = request.get_json() or {}
+    plan_id = data.get('plan_id')
+    if plan_id not in PLANS:
+        return jsonify({'error': 'Invalid plan'}), 400
+    upi_id = get_platform_upi_id()
+    if not upi_id or not UPI_REGEX.match(upi_id):
+        return jsonify({'error': 'Subscription UPI ID abhi Super Admin ne set nahi ki hai.'}), 400
+    amount_paise = PLANS[plan_id]['amount_paise']
+    coupon_code = (data.get('coupon_code') or '').strip().upper()
+    if coupon_code:
+        coupon = Coupon.query.filter_by(code=coupon_code, is_active=True).first()
+        if not coupon or coupon.used_count >= coupon.max_uses or (coupon.expires_at and coupon.expires_at <= datetime.utcnow()):
+            return jsonify({'error': 'Invalid ya expired coupon code'}), 400
+        amount_paise = max(100, amount_paise - int(amount_paise * coupon.discount_percent / 100))
+    amount = amount_paise / 100
+    params = urllib.parse.urlencode({'pa': upi_id, 'pn': 'Online Dukaan', 'am': f'{amount:.2f}', 'cu': 'INR', 'tn': f'Online Dukaan Subscription {plan_id}'})
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=7, border=3)
+    qr.add_data('upi://pay?' + params)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color='black', back_color='white')
+    out = BytesIO()
+    img.save(out, format='PNG')
+    return jsonify({'ok': True, 'qr_data': 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode('ascii'), 'upi_id': upi_id, 'amount': f'{amount:.2f}', 'plan_id': plan_id})
+
+
 @app.route('/api/coupon/preview', methods=['POST'])
 @login_required(roles=['OWNER'])
 def preview_coupon(user):
@@ -1151,16 +1183,17 @@ def manual_subscription_submit(user):
     if plan_id not in PLANS:
         return jsonify({'error': 'Invalid plan'}), 400
 
-    # Avoid multiple outstanding requests for the same shop and plan.
-    existing = Payment.query.filter_by(
-        shop_id=user.shop_id, plan_id=plan_id, payment_method='manual',
-        status='pending'
-    ).first()
+    payer_name = (data.get('payer_name') or '').strip()[:120]
+    utr_ref = (data.get('utr_ref') or '').strip()[:64]
+    if len(payer_name) < 2 or len(utr_ref) < 6:
+        return jsonify({'error': 'Payment karne wale ka naam aur valid UTR/reference number daalein.'}), 400
+    if Payment.query.filter_by(utr_ref=utr_ref).first():
+        return jsonify({'error': 'Yeh UTR/reference number pehle submit ho chuka hai.'}), 409
+    if not get_platform_upi_id():
+        return jsonify({'error': 'Subscription UPI ID configured nahi hai.'}), 400
+    existing = Payment.query.filter_by(shop_id=user.shop_id, plan_id=plan_id, payment_method='manual', status='pending').first()
     if existing:
-        return jsonify({
-            'ok': True,
-            'message': 'Aapki payment approval request pehle se pending hai. Admin approval ka intezar karein.'
-        })
+        return jsonify({'error': 'Is plan ki ek request pehle se pending hai.'}), 409
 
     amount_paise = PLANS[plan_id]['amount_paise']
     applied_coupon = None
@@ -1175,7 +1208,8 @@ def manual_subscription_submit(user):
     db.session.add(Payment(
         shop_id=user.shop_id,
         payment_method='manual',
-        payer_name=user.name,
+        payer_name=payer_name,
+        utr_ref=utr_ref,
         plan_id=plan_id,
         amount_paise=amount_paise,
         coupon_code=applied_coupon,
@@ -1184,7 +1218,7 @@ def manual_subscription_submit(user):
     db.session.commit()
     return jsonify({
         'ok': True,
-        'message': 'Approval request submit ho gayi. Payment receive hone ki pushti ke baad Super Admin aapka plan activate karega.'
+        'message': 'Payment details submit ho gayi hain. Super Admin UTR verify karke approve karega.'
     })
 
 # ===== PRIVATE SUPER ADMIN PAGE =====
@@ -1194,13 +1228,28 @@ def manage_coupons(user):
     if request.method == 'POST':
         action = request.form.get('action', 'create')
 
+        if action == 'save_subscription_upi':
+            upi_id = request.form.get('subscription_upi_id', '').strip()
+            if upi_id and not UPI_REGEX.match(upi_id):
+                flash('Valid platform UPI ID daalein.', 'error')
+                return redirect(url_for('manage_coupons'))
+            setting = PlatformSetting.query.filter_by(key='subscription_upi_id').first()
+            if not setting:
+                setting = PlatformSetting(key='subscription_upi_id', value=upi_id)
+                db.session.add(setting)
+            else:
+                setting.value = upi_id
+            db.session.commit()
+            flash('Subscription UPI ID save ho gayi.', 'success')
+            return redirect(url_for('manage_coupons'))
+
         if action == 'approve_payment':
             try:
                 pay_id = int(request.form.get('payment_id', 0))
             except (TypeError, ValueError):
                 pay_id = 0
             pay = db.session.query(Payment).filter_by(id=pay_id).with_for_update().first()
-            if pay and pay.payment_method == 'manual' and pay.status == 'pending' and pay.plan_id in PLANS:
+            if pay and pay.payment_method == 'manual' and pay.status == 'pending' and pay.plan_id in PLANS and pay.payer_name and pay.utr_ref:
                 shop = db.session.get(Shop, pay.shop_id)
                 if not shop:
                     flash('Shop record nahi mila; payment approve nahi hui.', 'error')
@@ -1325,6 +1374,7 @@ def manage_coupons(user):
         coupons=coupons,
         owners=owners,
         pending_payments=pending_payments,
+        subscription_upi_id=get_platform_upi_id(),
         shop_map=shop_map,
         owner_by_shop=owner_by_shop,
         owner_stats=owner_stats,
