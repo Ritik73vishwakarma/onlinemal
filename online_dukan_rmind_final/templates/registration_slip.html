@@ -210,45 +210,6 @@
       color: #0f172a;
     }
 
-    /* Mint Green Login Password Card */
-    .pwd-box {
-      border: 1.5px solid #bbf7d0;
-      background: #ecfdf5;
-      border-radius: 18px;
-      padding: 18px 22px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-    }
-
-    .pwd-left h3 {
-      font-size: 0.85rem;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #15803d;
-      margin-bottom: 4px;
-    }
-
-    .pwd-note {
-      font-size: 0.82rem;
-      color: #475569;
-    }
-
-    .pwd-value {
-      font-size: 1.25rem;
-      font-weight: 800;
-      letter-spacing: 0.1em;
-      color: #14532d;
-      background: #ffffff;
-      border: 1px solid #86efac;
-      padding: 8px 16px;
-      border-radius: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      white-space: nowrap;
-    }
-
     /* 5 Feature Icon Cards */
     .icon-strip {
       display: grid;
@@ -346,14 +307,14 @@
       }
       .banner { padding: 24px 20px 34px; }
       .panel { padding: 18px 22px; gap: 12px; }
-      .profile-row, .detail-card, .pwd-box { padding: 12px 14px; }
+      .profile-row, .detail-card { padding: 12px 14px; }
       .footer { padding: 16px; }
       .icon-strip { gap: 7px; }
       .icon-item { padding: 10px 5px; }
       .actions, .no-print {
         display: none !important;
       }
-      .top-stripe, .banner, .banner-logo, .success-pill, .panel, .profile-row, .detail-card, .pwd-box, .pwd-value, .icon-item, .footer {
+      .top-stripe, .banner, .banner-logo, .success-pill, .panel, .profile-row, .detail-card, .icon-item, .footer {
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
@@ -414,21 +375,6 @@
           {% if shop and shop.trial_ends_at %}
           <p class="detail-line"><strong>Trial Valid Till:</strong> {{ shop.trial_ends_at.strftime('%d %b %Y') }}</p>
           {% endif %}
-        </div>
-      </div>
-
-      <!-- Password Box -->
-      <div class="pwd-box">
-        <div class="pwd-left">
-          <h3>🔒 Login Password</h3>
-          {% if once_pwd %}
-            <p class="pwd-note">Ise safe jagah save kar lein. Database mein sirf hashed password save hota hai.</p>
-          {% else %}
-            <p class="pwd-note">Security ke liye password hide kiya gaya hai. Zaroorat ho toh Forgot Password use karein.</p>
-          {% endif %}
-        </div>
-        <div class="pwd-value">
-          {% if once_pwd %}{{ once_pwd }}{% else %}••••••••{% endif %}
         </div>
       </div>
 
