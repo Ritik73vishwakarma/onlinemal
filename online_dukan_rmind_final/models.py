@@ -32,7 +32,8 @@ class Shop(db.Model):
 class User(db.Model):
     __tablename__ = 'users'
     id = db.Column(db.Integer, primary_key=True)
-    shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=True)
+    shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=True, index=True)
+    employee_code = db.Column(db.String(24), nullable=True, index=True)
     name = db.Column(db.String(100), nullable=False)
     phone = db.Column(db.String(20), nullable=True)  # Registration mobile number
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
