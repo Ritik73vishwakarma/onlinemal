@@ -233,7 +233,8 @@ def security_headers(response):
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['X-XSS-Protection'] = '0'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
-    response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=(self)'
+    response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=()'
+    response.headers['Content-Security-Policy'] = "default-src 'self' https: data:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https:"
     if app.config.get('SESSION_COOKIE_SECURE'):
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     if request.path.startswith('/static/'):
@@ -483,7 +484,7 @@ def login():
         shop_code = request.form.get('shop_code', '').strip().upper()
         employee_code = request.form.get('employee_code', '').strip().upper()
         user = User.query.filter_by(email=email).first()
-        client_ip = request.headers.get('X-Forwarded-For', request.remote_addr or '').split(',')[0].strip()[:64]
+        client_ip = (request.remote_addr or 'unknown')[:64]
         attempt_key = hashlib.sha256(f'{email}|{client_ip}'.encode('utf-8')).hexdigest()
         cutoff = datetime.utcnow() - timedelta(minutes=15)
         attempt = LoginAttempt.query.filter_by(attempt_key=attempt_key).first()
@@ -1019,12 +1020,12 @@ def staff_page(user):
             sid = int(request.form.get('staff_id', 0))
             new_pw = request.form.get('new_password', '')
             st = User.query.filter_by(id=sid, shop_id=user.shop_id).first()
-            if st and st.role != 'OWNER' and len(new_pw) >= 6:
+            if st and st.role in ('COUNTER', 'INVENTORY') and st.is_active and len(new_pw) >= 10:
                 st.set_password(new_pw)
                 db.session.commit()
                 flash(f'{st.name} ka password reset ho gaya.', 'success')
             else:
-                flash('Password kam se kam 6 characters ka hona chahiye.', 'error')
+                flash('Password kam se kam 10 characters ka hona chahiye.', 'error')
             return redirect(url_for('staff_page'))
 
         name = request.form.get('name', '').strip()
@@ -1054,7 +1055,7 @@ def staff_page(user):
             db.session.commit()
             flash('Staff account ban gaya.', 'success')
         return redirect(url_for('staff_page'))
-    staff_list = User.query.filter(User.shop_id == user.shop_id, User.role != 'OWNER').all()
+    staff_list = User.query.filter(User.shop_id == user.shop_id, User.role.in_(('COUNTER', 'INVENTORY'))).order_by(User.id.desc()).all()
     return render_template('staff.html', user=user, staff_list=staff_list)
 
 @app.route('/profile', methods=['GET', 'POST'])
