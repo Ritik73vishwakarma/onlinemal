@@ -3,34 +3,125 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070b1a">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237c3aed'/%3E%3Ctext x='50%25' y='56%25' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='%23fff' text-anchor='middle' dominant-baseline='middle'%3ERm%3C/text%3E%3C/svg%3E">
   <title>Login — Online Dukan powered by Rmind</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <style>
+    .login-card { overflow: hidden; }
+    .login-switch-title { text-align:center; color:var(--muted); font-size:.88rem; margin:0 0 12px; }
+    .login-flip-stage { perspective:1200px; width:100%; min-height:365px; }
+    .login-flip-inner {
+      position:relative; width:100%; min-height:365px;
+      transform-style:preserve-3d; transition:transform .65s cubic-bezier(.2,.75,.25,1);
+    }
+    .login-flip-inner.is-employee { transform:rotateY(180deg); }
+    .login-face {
+      position:absolute; inset:0; width:100%; min-height:365px;
+      backface-visibility:hidden; -webkit-backface-visibility:hidden;
+    }
+    .login-face.employee { transform:rotateY(180deg); }
+    .login-face h2 { text-align:center; margin:4px 0 6px; font-size:1.25rem; }
+    .login-face .face-hint { text-align:center; color:var(--muted); font-size:.82rem; margin:0 0 15px; }
+    .login-face form p { margin:0 0 13px; }
+    .login-face input { min-height:42px; }
+    .login-face .btn-gradient { min-height:44px; margin-top:4px; }
+    .flip-link {
+      display:block; width:100%; margin:13px 0 0; padding:9px 12px;
+      border:1px solid var(--border); border-radius:10px; color:var(--cyan);
+      background:rgba(34,211,238,.07); font-weight:700; cursor:pointer;
+    }
+    .flip-link:hover { border-color:var(--cyan); background:rgba(34,211,238,.13); }
+    @media (max-width:480px) {
+      .auth-wrap.sm { margin:22px auto; padding:0 12px; }
+      .login-card { padding:16px; }
+      .login-flip-stage,.login-flip-inner,.login-face { min-height:370px; }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      .login-flip-inner { transition:none; }
+    }
+  </style>
 </head>
 <body>
   <div class="auth-wrap sm">
-    <div class="card">
+    <div class="card login-card">
       <div style="text-align:center;margin-bottom:16px;">
         <div class="brand-logo" style="margin:0 auto 8px;">Rm</div>
         <div class="brand-name">Rmind</div>
         <div class="brand-sub">powered by Rmind</div>
       </div>
+
       {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+        {% for cat, msg in messages %}<div class="flash {{ cat }}" role="alert">{{ msg }}</div>{% endfor %}
       {% endwith %}
-      <form method="POST">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <p><label>Email</label><input type="email" name="email" autocomplete="username" required></p>
-        <p><label>Shop ID (Owner)</label><input name="shop_code" placeholder="SHOP-1001"></p>
-        <p><label>Employee ID (Staff)</label><input name="employee_code" placeholder="INV-1 / BILL-1"></p>
-        <p><label>Password</label><input type="password" name="password" autocomplete="current-password" required></p>
-        <button class="btn-gradient" style="width:100%;" type="submit">Login</button>
-      </form>
-      <p style="text-align:center;color:var(--muted);margin-bottom:0;">
+
+      <p class="login-switch-title">Choose your login section</p>
+      <div class="login-flip-stage">
+        <div class="login-flip-inner" id="loginFlip">
+          <!-- Owner face: Super Admin also signs in from this section. -->
+          <section class="login-face owner" aria-label="Owner login">
+            <h2>👑 Owner Login</h2>
+            <p class="face-hint">Super Admin bhi yahin se login karein.</p>
+            <form method="POST" action="{{ url_for('login') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <p>
+                <label for="owner-email">Owner / Super Admin Email</label>
+                <input id="owner-email" type="email" name="email" autocomplete="username" required>
+              </p>
+              <p>
+                <label for="owner-shop">Shop ID (Owner ke liye)</label>
+                <input id="owner-shop" name="shop_code" placeholder="SHOP-1001" autocomplete="off">
+              </p>
+              <p>
+                <label for="owner-password">Password</label>
+                <input id="owner-password" type="password" name="password" autocomplete="current-password" required>
+              </p>
+              <button class="btn-gradient" style="width:100%;" type="submit">Login as Owner</button>
+            </form>
+            <button class="flip-link" type="button" onclick="showLoginFace('employee')">Employee Login →</button>
+          </section>
+
+          <!-- Employee face -->
+          <section class="login-face employee" aria-label="Employee login">
+            <h2>👨‍💼 Employee Login</h2>
+            <p class="face-hint">Counter aur Inventory staff ke liye.</p>
+            <form method="POST" action="{{ url_for('login') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <p>
+                <label for="employee-email">Employee Email</label>
+                <input id="employee-email" type="email" name="email" autocomplete="username" required tabindex="-1">
+              </p>
+              <p>
+                <label for="employee-id">Employee ID</label>
+                <input id="employee-id" name="employee_code" placeholder="INV-1 / BILL-1" autocomplete="off" required tabindex="-1">
+              </p>
+              <p>
+                <label for="employee-password">Password</label>
+                <input id="employee-password" type="password" name="password" autocomplete="current-password" required tabindex="-1">
+              </p>
+              <button class="btn-gradient" style="width:100%;" type="submit" tabindex="-1">Login as Employee</button>
+            </form>
+            <button class="flip-link" type="button" onclick="showLoginFace('owner')">← Owner / Super Admin Login</button>
+          </section>
+        </div>
+      </div>
+
+      <p style="text-align:center;color:var(--muted);margin:15px 0 0;">
         <a href="{{ url_for('forgot_password') }}" style="color:var(--pink);">Forgot Password?</a> •
         <a href="{{ url_for('register') }}" style="color:var(--cyan);">Start Free Trial</a>
       </p>
     </div>
   </div>
+  <script>
+    function showLoginFace(face) {
+      const flip = document.getElementById('loginFlip');
+      const employee = face === 'employee';
+      flip.classList.toggle('is-employee', employee);
+      document.querySelectorAll('.login-face input, .login-face button[type="submit"]').forEach(el => {
+        const isEmployeeField = el.closest('.employee') !== null;
+        el.tabIndex = (isEmployeeField === employee) ? 0 : -1;
+      });
+    }
+  </script>
 </body>
 </html>
