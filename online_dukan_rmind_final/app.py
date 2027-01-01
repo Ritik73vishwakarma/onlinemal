@@ -22,6 +22,8 @@ from flask import (
 )
 from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.utils import secure_filename
+from PIL import Image
+from io import BytesIO
 
 try:
     import cloudinary
@@ -107,10 +109,19 @@ def allowed_file(filename: str) -> bool:
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 def upload_image(photo_file, prefix='img'):
-    """Uploads image to Cloudinary if configured, else falls back to local static/uploads/."""
-    if not photo_file or not photo_file.filename:
+    """Validate actual image bytes before sending or saving an uploaded image."""
+    if not photo_file or not photo_file.filename or not allowed_file(photo_file.filename):
         return None
-    if not allowed_file(photo_file.filename):
+    try:
+        raw = photo_file.read()
+        if not raw or len(raw) > 5 * 1024 * 1024:
+            return None
+        image = Image.open(BytesIO(raw))
+        if image.format not in ('PNG', 'JPEG', 'WEBP'):
+            return None
+        image.verify()
+        photo_file.stream.seek(0)
+    except Exception:
         return None
     if CLOUDINARY_ENABLED:
         res = cloudinary.uploader.upload(
@@ -332,7 +343,7 @@ def register_send_otp():
 
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     expires_at = datetime.utcnow() + timedelta(minutes=10)
-    otp_rec = PasswordResetOTP(email=email, otp_code=otp_code, expires_at=expires_at)
+    otp_rec = PasswordResetOTP(email=email, purpose='registration', otp_code=otp_code, expires_at=expires_at)
     db.session.add(otp_rec)
     db.session.commit()
 
@@ -376,7 +387,7 @@ def register():
 
         # Verify Gmail OTP
         otp_rec = PasswordResetOTP.query.filter_by(
-            email=email, otp_code=email_otp, is_used=False
+            email=email, purpose='registration', otp_code=email_otp, is_used=False
         ).order_by(PasswordResetOTP.id.desc()).first()
         if not otp_rec or otp_rec.expires_at < datetime.utcnow():
             flash('Invalid ya expired Email OTP. Dobara Send OTP karke check karein.', 'error')
@@ -465,14 +476,34 @@ def login():
         shop_code = request.form.get('shop_code', '').strip().upper()
         employee_code = request.form.get('employee_code', '').strip().upper()
         user = User.query.filter_by(email=email).first()
+        client_ip = request.headers.get('X-Forwarded-For', request.remote_addr or '').split(',')[0].strip()[:64]
+        attempt_key = hashlib.sha256(f'{email}|{client_ip}'.encode('utf-8')).hexdigest()
+        cutoff = datetime.utcnow() - timedelta(minutes=15)
+        attempt = LoginAttempt.query.filter_by(attempt_key=attempt_key).first()
+        if attempt and attempt.window_started_at < cutoff:
+            attempt.attempt_count = 0
+            attempt.window_started_at = datetime.utcnow()
+            db.session.commit()
+        if attempt and attempt.attempt_count >= 8:
+            flash('Bahut zyada login attempts. 15 minute baad dobara try karein.', 'error')
+            return render_template('login.html'), 429
         identity_ok = bool(user)
         if user and user.role == 'OWNER':
             identity_ok = bool(user.shop_id and shop_code == f'SHOP-{user.shop_id:04d}')
         elif user and user.role in ('COUNTER', 'INVENTORY'):
             identity_ok = bool(user.employee_code and employee_code == user.employee_code)
-        if not user or not identity_ok or not user.check_password(password):
-            flash('Galat email ya password.', 'error')
+        valid_login = bool(user and identity_ok and user.is_active and user.check_password(password))
+        if not valid_login:
+            if not attempt:
+                attempt = LoginAttempt(attempt_key=attempt_key, attempt_count=0, window_started_at=datetime.utcnow())
+                db.session.add(attempt)
+            attempt.attempt_count += 1
+            db.session.commit()
+            flash('Galat email, Shop/Employee ID ya password.', 'error')
             return render_template('login.html'), 401
+        if attempt:
+            db.session.delete(attempt)
+            db.session.commit()
         session.clear()
         session.permanent = True
         session['user_id'] = user.id
@@ -498,14 +529,25 @@ def forgot_password():
 
             otp_code = f"{secrets.randbelow(900000) + 100000}"
             expires_at = datetime.utcnow() + timedelta(minutes=10)
-            db.session.add(PasswordResetOTP(email=email, otp_code=otp_code, expires_at=expires_at))
+            recent = PasswordResetOTP.query.filter(
+                PasswordResetOTP.email == email,
+                PasswordResetOTP.purpose == 'reset',
+                PasswordResetOTP.created_at >= datetime.utcnow() - timedelta(minutes=15)
+            ).count()
+            if recent >= 3:
+                flash('OTP limit poori ho gayi. 15 minute baad try karein.', 'error')
+                return render_template('forgot_password.html', step='email')
+            db.session.add(PasswordResetOTP(email=email, purpose='reset', otp_code=otp_code, expires_at=expires_at))
             db.session.commit()
             try:
                 send_otp_email(email, otp_code, purpose='Password Reset')
                 flash('6-digit OTP aapke Gmail par bhej diya gaya hai.', 'success')
                 return render_template('forgot_password.html', step='verify', email=email)
-            except Exception as e:
-                flash(f'OTP bhejne mein error: {str(e)}', 'error')
+            except Exception:
+                app.logger.exception('Password reset OTP delivery failed')
+                PasswordResetOTP.query.filter_by(email=email, purpose='reset', otp_code=otp_code).delete(synchronize_session=False)
+                db.session.commit()
+                flash('OTP bhejne mein dikkat hui. Thodi der baad try karein.', 'error')
                 return render_template('forgot_password.html', step='email')
 
         if action == 'reset_password':
@@ -516,9 +558,16 @@ def forgot_password():
                 return render_template('forgot_password.html', step='verify', email=email)
 
             otp_rec = PasswordResetOTP.query.filter_by(
-                email=email, otp_code=otp_code, is_used=False
+                email=email, purpose='reset', otp_code=otp_code, is_used=False
             ).order_by(PasswordResetOTP.id.desc()).first()
-            if not otp_rec or otp_rec.expires_at < datetime.utcnow():
+            if not otp_rec or otp_rec.expires_at < datetime.utcnow() or otp_rec.attempts >= 5:
+                flash('Invalid, expired ya locked OTP. Dobara OTP request karein.', 'error')
+                return render_template('forgot_password.html', step='verify', email=email)
+            if not secrets.compare_digest(otp_rec.otp_code, otp_code):
+                otp_rec.attempts += 1
+                if otp_rec.attempts >= 5:
+                    otp_rec.is_used = True
+                db.session.commit()
                 flash('Invalid ya expired OTP. Dobara try karein.', 'error')
                 return render_template('forgot_password.html', step='verify', email=email)
 
@@ -951,10 +1000,10 @@ def staff_page(user):
                 sid = 0
             employee = User.query.filter_by(id=sid, shop_id=user.shop_id).first()
             if employee and employee.role in ('COUNTER', 'INVENTORY'):
+                employee.is_active = False
                 PasswordResetOTP.query.filter_by(email=employee.email).delete(synchronize_session=False)
-                db.session.delete(employee)
                 db.session.commit()
-                flash('Employee account remove kar diya gaya.', 'success')
+                flash('Employee account disable kar diya gaya. Uska purana sales record safe rahega.', 'success')
             else:
                 flash('Employee account nahi mila.', 'error')
             return redirect(url_for('staff_page'))
@@ -1210,6 +1259,21 @@ def verify_subscription(user):
             'already_processed': True,
             'active_until': shop_existing.subscription_active_until.isoformat() if (shop_existing and shop_existing.subscription_active_until) else None
         })
+    if payment.payment_method != 'razorpay' or payment.status != 'created':
+        return jsonify({'error': 'Order is not eligible for verification.'}), 409
+    if not RAZORPAY_KEY_SECRET:
+        return jsonify({'error': 'Payment verification is not configured.'}), 503
+    try:
+        provider_payment = get_razorpay_client().payment.fetch(payment_id)
+        if (provider_payment.get('order_id') != order_id
+                or int(provider_payment.get('amount', -1)) != payment.amount_paise
+                or provider_payment.get('currency') != 'INR'
+                or provider_payment.get('status') != 'captured'):
+            return jsonify({'error': 'Payment provider status does not match this order.'}), 400
+    except Exception:
+        app.logger.exception('Razorpay payment fetch/verification failed')
+        return jsonify({'error': 'Payment could not be verified with provider.'}), 503
+
     payment.razorpay_payment_id = payment_id
     payment.status = 'paid'
 
@@ -1364,6 +1428,9 @@ def ensure_columns():
     alter_statements = [
         "ALTER TABLE users ADD COLUMN phone VARCHAR(20)",
         "ALTER TABLE users ADD COLUMN employee_code VARCHAR(24)",
+        "ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE password_reset_otps ADD COLUMN purpose VARCHAR(20) NOT NULL DEFAULT 'registration'",
+        "ALTER TABLE password_reset_otps ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE shops ADD COLUMN address VARCHAR(240)",
         "ALTER TABLE shops ADD COLUMN city VARCHAR(100)",
         "ALTER TABLE shops ADD COLUMN district VARCHAR(100)",
