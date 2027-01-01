@@ -119,9 +119,15 @@
       flip.classList.toggle('is-employee', employee);
       document.querySelectorAll('.login-face input, .login-face button[type="submit"]').forEach(el => {
         const isEmployeeField = el.closest('.employee') !== null;
-        el.tabIndex = (isEmployeeField === employee) ? 0 : -1;
+        const active = isEmployeeField === employee;
+        el.tabIndex = active ? 0 : -1;
+        el.disabled = !active;
       });
     }
+  </script>
+  <script>
+    // Keep hidden-face required fields from blocking the active login form.
+    document.querySelectorAll('.login-face.employee input, .login-face.employee button[type="submit"]').forEach(el => { el.disabled = true; });
   </script>
 </body>
 </html>
