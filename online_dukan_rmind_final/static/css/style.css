@@ -305,7 +305,21 @@ th { color: var(--cyan); font-size: 0.82rem; text-transform: uppercase; letter-s
     flex-direction: column;
     gap: 2px;
     min-width: 52px;
+    width: auto;
+    flex: 0 0 auto;
     text-align: center;
+  }
+  .nav-install {
+    min-width: 58px;
+    width: auto !important;
+  }
+  .nav-logout {
+    position: sticky;
+    right: 0;
+    z-index: 3;
+    background: #0b1224;
+    border-left: 1px solid var(--border);
+    box-shadow: -8px 0 12px rgba(0,0,0,0.22);
   }
   .nav-letter {
     min-width: 28px;
