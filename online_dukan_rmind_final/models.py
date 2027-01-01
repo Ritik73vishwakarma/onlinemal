@@ -8,6 +8,11 @@ class Shop(db.Model):
     __tablename__ = 'shops'
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
+    address = db.Column(db.String(240), nullable=True)
+    city = db.Column(db.String(100), nullable=True)
+    district = db.Column(db.String(100), nullable=True)
+    state = db.Column(db.String(100), nullable=True)
+    pincode = db.Column(db.String(10), nullable=True)
     owner_id = db.Column(db.Integer, nullable=True)
     upi_id = db.Column(db.String(120), default='')  # Only OWNER can edit
     gst_percent = db.Column(db.Float, default=0.0)
