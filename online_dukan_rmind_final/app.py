@@ -291,6 +291,13 @@ def health_check():
 def index():
     return render_template('index.html')
 
+@app.route('/sw.js')
+def pwa_service_worker():
+    response = app.send_static_file('sw.js')
+    response.headers['Service-Worker-Allowed'] = '/'
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
 @app.route('/privacy')
 def privacy_policy():
     return render_template('privacy.html')
