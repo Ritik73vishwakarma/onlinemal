@@ -6,7 +6,13 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237c3aed'/%3E%3Ctext x='50%25' y='56%25' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='%23fff' text-anchor='middle' dominant-baseline='middle'%3ERm%3C/text%3E%3C/svg%3E">
   <title>{% block title %}Online Dukan — powered by Rmind{% endblock %}</title>
-  <link rel="manifest" href="/static/manifest.json">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <meta name="theme-color" content="#6366f1">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Online Dukaan">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='image/logo-192.png') }}">
   <meta name="theme-color" content="#6366f1">
   <link rel="apple-touch-icon" href="/static/images/logo-192.png">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -68,7 +74,7 @@
         </a>
 
         <!-- Fixed Install App Button (sidebar theme match) -->
-        <button id="installAppBtn" type="button" class="nav-item" title="Install App" style="display: none; width: 100%; background: none; border: none; cursor: pointer; text-align: left; color: inherit; font: inherit;">
+        <button id="installAppBtn" type="button" class="nav-item" title="Install App" style="display: inline-flex; width: 100%; background: none; border: none; cursor: pointer; text-align: left; color: inherit; font: inherit;">
           <span class="nav-letter">📲</span><span class="nav-full">Install App</span>
         </button>
 
@@ -87,44 +93,57 @@
   </div>
   <div id="printReceiptArea"></div>
 
-  <!-- PWA Service Worker & Install Button Script -->
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js')
-          .then((reg) => console.log('PWA SW registered:', reg.scope))
-          .catch((err) => console.log('PWA SW failed:', err));
-      });
-    }
+<script>
+(function () {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' })
+        .then(function (registration) { console.info('Online Dukaan PWA ready:', registration.scope); })
+        .catch(function (error) { console.error('PWA service worker registration failed:', error); });
+    });
+  }
 
-    let deferredPrompt;
-    const installBtn = document.getElementById('installAppBtn');
+  var installButton = document.getElementById('installAppBtn');
+  var deferredInstallPrompt = null;
+  var isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
 
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      if (installBtn) {
-        installBtn.style.display = 'flex';
+  function hideInstallButton() {
+    if (installButton) installButton.style.display = 'none';
+  }
+
+  if (isStandalone) hideInstallButton();
+
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (installButton && !isStandalone) installButton.style.display = 'inline-flex';
+  });
+
+  if (installButton) {
+    installButton.addEventListener('click', async function () {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        var choice = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        if (choice && choice.outcome === 'accepted') hideInstallButton();
+        return;
+      }
+
+      var isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+      if (isIOS) {
+        alert('Online Dukaan install karne ke liye Share button dabayein, phir “Add to Home Screen” chunein.');
+      } else {
+        alert('Chrome/Edge ke menu (⋮) mein “Install app” ya “Install Online Dukaan” chunein. Agar option nahi dikhe, page ko HTTPS par kholkar thodi der baad dobara dekhein.');
       }
     });
+  }
 
-    if (installBtn) {
-      installBtn.addEventListener('click', async () => {
-        if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        deferredPrompt = null;
-        if (outcome === 'accepted') {
-          installBtn.style.display = 'none';
-        }
-      });
-    }
-
-    window.addEventListener('appinstalled', () => {
-      if (installBtn) {
-        installBtn.style.display = 'none';
-      }
-    });
-  </script>
+  window.addEventListener('appinstalled', function () {
+    deferredInstallPrompt = null;
+    hideInstallButton();
+  });
+})();
+</script>
 </body>
 </html>
