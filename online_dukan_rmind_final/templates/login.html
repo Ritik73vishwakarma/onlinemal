@@ -20,8 +20,10 @@
       {% endwith %}
       <form method="POST">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <p><label>Email</label><input type="email" name="email" required></p>
-        <p><label>Password</label><input type="password" name="password" required></p>
+        <p><label>Email</label><input type="email" name="email" autocomplete="username" required></p>
+        <p><label>Shop ID (Owner)</label><input name="shop_code" placeholder="SHOP-1001"></p>
+        <p><label>Employee ID (Staff)</label><input name="employee_code" placeholder="INV-1 / BILL-1"></p>
+        <p><label>Password</label><input type="password" name="password" autocomplete="current-password" required></p>
         <button class="btn-gradient" style="width:100%;" type="submit">Login</button>
       </form>
       <p style="text-align:center;color:var(--muted);margin-bottom:0;">
