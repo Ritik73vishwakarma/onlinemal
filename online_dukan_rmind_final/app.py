@@ -337,6 +337,7 @@ def register_send_otp():
     window_start = datetime.utcnow() - timedelta(minutes=15)
     recent_sends = PasswordResetOTP.query.filter(
         PasswordResetOTP.email == email,
+        PasswordResetOTP.purpose == 'registration',
         PasswordResetOTP.created_at >= window_start
     ).count()
     if recent_sends >= 3:
@@ -548,7 +549,8 @@ def forgot_password():
             db.session.add(PasswordResetOTP(email=email, purpose='reset', otp_code=otp_code, expires_at=expires_at))
             db.session.commit()
             try:
-                send_otp_email(email, otp_code, purpose='Password Reset')
+                if not send_otp_email(email, otp_code, purpose='Password Reset'):
+                    raise RuntimeError('Email provider rejected the request')
                 flash('6-digit OTP aapke Gmail par bhej diya gaya hai.', 'success')
                 return render_template('forgot_password.html', step='verify', email=email)
             except Exception:
