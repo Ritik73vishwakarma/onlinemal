@@ -29,6 +29,15 @@
       </form>
       <p style="color:var(--muted);font-size:.82rem;margin-bottom:0;">Created coupons ka status aur usage Coupons section mein manage kar sakte hain.</p>
     </div>
+    <div class="card">
+      <h3 style="margin-top:0;">Change Password</h3>
+      <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="password">
+        <p><label>New Password (min 6 chars)</label><input type="password" name="new_password" minlength="6" required></p>
+        <button class="btn-outline" type="submit">Update Password</button>
+      </form>
+    </div>
   </div>
   {% else %}
   <div class="page-header">
