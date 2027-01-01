@@ -20,7 +20,7 @@
     <!-- Desktop: hover-expand sidebar | Mobile: top horizontal nav -->
     <aside class="sidebar minimized-default">
       <a href="{{ url_for('dashboard') if current_user.role != 'SUPER_ADMIN' else url_for('manage_coupons') }}" class="rm-brand" title="Rmind">
-        <div class="brand-logo">Rm</div>
+        <div class="brand-logo">𝓡𝓶</div>
         <div class="nav-full">
           <div class="brand-name">Rmind</div>
           <div class="brand-sub">powered by Rmind</div>
@@ -30,36 +30,36 @@
       <div class="nav-scroll">
         {% if current_user.role != 'SUPER_ADMIN' %}
         <a href="{{ url_for('dashboard') }}" class="nav-item {{ 'active' if request.endpoint=='dashboard' }}" title="Dashboard">
-          <span class="nav-letter">D</span><span class="nav-full">Dashboard</span>
+          <span class="nav-letter">📊</span><span class="nav-full">Dashboard</span>
         </a>
         {% endif %}
         {% if current_user.role in ['OWNER', 'COUNTER'] %}
         <a href="{{ url_for('pos_page') }}" class="nav-item {{ 'active' if request.endpoint=='pos_page' }}" title="Billing POS">
-          <span class="nav-letter">B</span><span class="nav-full">Billing</span>
+          <span class="nav-letter">🧾</span><span class="nav-full">Billing</span>
         </a>
         {% endif %}
         {% if current_user.role in ['OWNER', 'INVENTORY'] %}
         <a href="{{ url_for('inventory_page') }}" class="nav-item {{ 'active' if request.endpoint=='inventory_page' }}" title="Inventory">
-          <span class="nav-letter">I</span><span class="nav-full">Inventory</span>
+          <span class="nav-letter">📦</span><span class="nav-full">Inventory</span>
         </a>
         {% endif %}
         {% if current_user.role == 'OWNER' %}
         <a href="{{ url_for('customers_page') }}" class="nav-item {{ 'active' if request.endpoint=='customers_page' }}" title="Customers">
-          <span class="nav-letter">C</span><span class="nav-full">Customers</span>
+          <span class="nav-letter">👥</span><span class="nav-full">Customers</span>
         </a>
         <a href="{{ url_for('sales_page') }}" class="nav-item {{ 'active' if request.endpoint=='sales_page' }}" title="Sales">
-          <span class="nav-letter">S</span><span class="nav-full">Sales</span>
+          <span class="nav-letter">💵</span><span class="nav-full">Sales</span>
         </a>
         <a href="{{ url_for('reports_page') }}" class="nav-item {{ 'active' if request.endpoint=='reports_page' }}" title="Reports">
-          <span class="nav-letter">R</span><span class="nav-full">Reports</span>
+          <span class="nav-letter">📋</span><span class="nav-full">Reports</span>
         </a>
         <a href="{{ url_for('staff_page') }}" class="nav-item {{ 'active' if request.endpoint=='staff_page' }}" title="Staff">
-          <span class="nav-letter">T</span><span class="nav-full">Staff</span>
+          <span class="nav-letter">	👨‍💼</span><span class="nav-full">Staff</span>
         </a>
         {% endif %}
         {% if current_user.role == 'SUPER_ADMIN' %}
         <a href="{{ url_for('manage_coupons') }}" class="nav-item active" title="Coupons">
-          <span class="nav-letter">C</span><span class="nav-full">Coupons</span>
+          <span class="nav-letter">🎁</span><span class="nav-full">Coupons</span>
         </a>
         {% endif %}
 
@@ -74,7 +74,7 @@
         <span>📲</span> Install App
         </button>
         <a href="{{ url_for('logout') }}" class="nav-item" title="Logout">
-          <span class="nav-letter">L</span><span class="nav-full">Logout</span>
+          <span class="nav-letter">	⏻</span><span class="nav-full">Logout</span>
         </a>
       </div>
     </aside>
