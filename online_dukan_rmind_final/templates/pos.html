@@ -606,7 +606,9 @@
 
       const area = document.getElementById('printReceiptArea');
       const phoneLine = data.customer_phone ? `<br>Phone: ${escapeHtml(data.customer_phone)}` : '';
+      const shopAddress = [{{ shop.address|tojson }}, {{ shop.city|tojson }}, {{ shop.district|tojson }}, {{ shop.state|tojson }}, {{ shop.pincode|tojson }}].filter(Boolean).join(', ');
       area.innerHTML = `<h2>${escapeHtml(data.shop_name)}</h2>
+        ${shopAddress ? `<p>${escapeHtml(shopAddress)}</p>` : ''}
         <p>Bill #${data.sale_id} | ${escapeHtml(data.created_at)}<br>Customer: ${escapeHtml(data.customer_name)}${phoneLine}<br>Mode: ${data.payment_mode}</p><hr>
         ${data.items.map(i => `<p>${escapeHtml(i.name)} x ${Number(i.qty)} = ₹${Number(i.total).toFixed(2)}</p>`).join('')}<hr>
         <h3>Total: ₹${data.total_rupees.toFixed(2)}</h3>
