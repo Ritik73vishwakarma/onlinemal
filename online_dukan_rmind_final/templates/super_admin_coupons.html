@@ -2,14 +2,6 @@
 {% block title %}Super Admin — Payments, Coupons & Owners{% endblock %}
 {% block content %}
   <h1>Super Admin — Payments, Coupons & Owners</h1>
-  <div class="card purple-border" style="margin-bottom:20px;"><h3>Platform Subscription UPI</h3>
-    <p style="color:var(--muted);">Yeh UPI ID subscription ke liye hai; shop POS UPI se alag.</p>
-    <form method="POST" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="save_subscription_upi">
-      <div style="flex:1;min-width:220px;"><label>Platform UPI ID</label><input name="subscription_upi_id" value="{{ subscription_upi_id }}" placeholder="yourname@bank"></div>
-      <button class="btn-gradient" type="submit">Save UPI ID</button>
-    </form></div>
-
   <!-- ===== PENDING MANUAL SUBSCRIPTION REQUESTS ===== -->
   <div class="card purple-border" style="margin-bottom:20px;">
     <h3 style="margin-top:0;color:var(--cyan);">
@@ -81,18 +73,6 @@
     {% endif %}
   </div>
 
-  <!-- ===== CREATE COUPON ===== -->
-  <div class="card">
-    <h3 style="margin-top:0;">Create Discount Coupon</h3>
-    <form method="POST" class="form-grid">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div><label>Coupon Code</label><input name="code" placeholder="RMIND20" required></div>
-      <div><label>Discount (%)</label><input type="number" name="discount_percent" min="1" max="90" value="20" required></div>
-      <div><label>Max Uses</label><input type="number" name="max_uses" min="1" value="100" required></div>
-      <div style="display:flex;align-items:end;"><button class="btn-gradient" type="submit">Create Coupon</button></div>
-    </form>
-  </div>
-
   <!-- ===== ALL COUPONS ===== -->
   <div class="card">
     <h3>All Coupons</h3>
@@ -118,6 +98,9 @@
   <!-- ===== REGISTERED SHOP OWNERS ===== -->
   <div class="card">
     <h3>Registered Shop Owners (Backup Password Reset & Delete)</h3>
+    <p style="color:var(--muted);margin:0 0 12px;">Owner name, shop name, email, phone ya Shop ID se search karein.</p>
+    <input id="ownerSearchInput" type="search" placeholder="Search shop owner, shop, email, phone or Shop ID..." autocomplete="off" aria-label="Search registered shop owners" style="width:100%;max-width:460px;margin-bottom:12px;">
+    <p id="ownerSearchStatus" aria-live="polite" style="color:var(--muted);font-size:.85rem;margin:0 0 10px;"></p>
     <div style="overflow-x:auto;">
       <table>
         <tr>
@@ -132,6 +115,7 @@
         {% set sh = shop_map.get(o.shop_id) %}
         {% set stats = owner_stats.get(o.id, {}) %}
         <tr class="owner-detail-row" tabindex="0" role="button"
+            data-search="{{ (o.name ~ ' ' ~ o.email ~ ' ' ~ (o.phone or '') ~ ' ' ~ (sh.name if sh else '') ~ ' ' ~ ('SHOP-%04d'|format(sh.id) if sh else '') ~ ' ' ~ (o.shop_id|string))|lower|e }}"
             onclick="showOwnerDetails(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showOwnerDetails(this)}"
             data-details='{{ {
               "name": o.name, "phone": o.phone or "-", "email": o.email, "role": o.role,
@@ -184,6 +168,7 @@
         </tr>
         {% endfor %}
       </table>
+      <p id="ownerNoResults" style="display:none;color:var(--muted);padding:12px 0;">Koi matching shop owner nahi mila.</p>
     </div>
   </div>
 
@@ -203,6 +188,25 @@
     .owner-info-card p { margin:5px 0;overflow-wrap:anywhere; }
   </style>
   <script>
+    (function(){
+      const input=document.getElementById('ownerSearchInput');
+      const rows=Array.from(document.querySelectorAll('.owner-detail-row'));
+      const status=document.getElementById('ownerSearchStatus');
+      const empty=document.getElementById('ownerNoResults');
+      function filterOwners(){
+        const query=(input.value||'').trim().toLowerCase();
+        let visible=0;
+        rows.forEach(row=>{
+          const match=!query||(row.dataset.search||'').includes(query);
+          row.hidden=!match;
+          if(match) visible++;
+        });
+        status.textContent=query?(visible+' of '+rows.length+' shop owners found'):(rows.length+' registered shop owner(s)');
+        empty.style.display=visible===0?'block':'none';
+      }
+      input.addEventListener('input',filterOwners);
+      filterOwners();
+    })();
     function showOwnerDetails(row) {
       let d = {};
       try { d = JSON.parse(row.dataset.details || '{}'); } catch (e) { return; }
