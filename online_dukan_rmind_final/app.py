@@ -24,6 +24,8 @@ from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.utils import secure_filename
 from PIL import Image
 from io import BytesIO
+import base64
+import qrcode
 
 try:
     import cloudinary
@@ -639,6 +641,37 @@ def pos_page(user):
         sidebar_minimized_default=True,
         today_str=datetime.utcnow().strftime('%d %b %Y'),
     )
+
+@app.route('/api/pos/generate-upi-uri', methods=['POST'])
+@login_required(roles=['OWNER', 'COUNTER'])
+def generate_pos_upi_qr(user):
+    shop = db.session.get(Shop, user.shop_id)
+    if not shop or not shop.upi_id or not UPI_REGEX.match(shop.upi_id.strip()):
+        return jsonify({'error': 'Settings mein pehle apni valid Shop UPI ID save karein.'}), 400
+    data = request.get_json() or {}
+    try:
+        amount = round(float(data.get('amount', 0)), 2)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid bill amount.'}), 400
+    if not math.isfinite(amount) or amount <= 0 or amount > 10000000:
+        return jsonify({'error': 'Valid bill amount enter karein.'}), 400
+    params = urllib.parse.urlencode({
+        'pa': shop.upi_id.strip(),
+        'pn': shop.name[:60],
+        'am': f'{amount:.2f}',
+        'cu': 'INR',
+        'tn': 'Online Dukaan POS Payment'
+    })
+    upi_uri = 'upi://pay?' + params
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=7, border=3)
+    qr.add_data(upi_uri)
+    qr.make(fit=True)
+    image = qr.make_image(fill_color='black', back_color='white')
+    output = BytesIO()
+    image.save(output, format='PNG')
+    qr_data = 'data:image/png;base64,' + base64.b64encode(output.getvalue()).decode('ascii')
+    return jsonify({'ok': True, 'qr_data': qr_data, 'upi_id': shop.upi_id.strip(), 'amount': amount})
+
 
 @app.route('/api/pos/stock', methods=['GET'])
 @login_required(roles=['OWNER', 'COUNTER'])
