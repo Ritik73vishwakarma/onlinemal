@@ -20,7 +20,7 @@
       {% for s in staff_list %}
       <tr>
         <td><img src="{{ s.avatar_url }}" class="nav-avatar"></td>
-        <td>{{ s.name }}</td><td>{{ s.email }}</td><td><strong>{{ s.employee_code or '—' }}</strong></td><td><span class="badge cyan">{{ s.role }}</span></td>
+        <td>{{ s.name }}</td><td>{{ s.email }}</td><td><strong>{{ s.employee_code or '—' }}</strong></td><td><span class="badge cyan">{{ s.role }}</span> {% if not s.is_active %}<span class="badge">Disabled</span>{% endif %}</td>
         <td>
           <form method="POST" style="display:flex;gap:6px;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
