@@ -942,6 +942,21 @@ def reports_page(user):
 def staff_page(user):
     if request.method == 'POST':
         action = request.form.get('action', 'create')
+        if action == 'delete':
+            try:
+                sid = int(request.form.get('staff_id', 0))
+            except (TypeError, ValueError):
+                sid = 0
+            employee = User.query.filter_by(id=sid, shop_id=user.shop_id).first()
+            if employee and employee.role in ('COUNTER', 'INVENTORY'):
+                PasswordResetOTP.query.filter_by(email=employee.email).delete(synchronize_session=False)
+                db.session.delete(employee)
+                db.session.commit()
+                flash('Employee account remove kar diya gaya.', 'success')
+            else:
+                flash('Employee account nahi mila.', 'error')
+            return redirect(url_for('staff_page'))
+
         if action == 'reset_pw':
             sid = int(request.form.get('staff_id', 0))
             new_pw = request.form.get('new_password', '')
@@ -966,9 +981,19 @@ def staff_page(user):
         if User.query.filter_by(email=email).first():
             flash('Staff email pehle se hai.', 'error')
         elif name and email and len(password) >= 6:
+            prefix = 'BILL' if role == 'COUNTER' else 'INV'
+            rows = User.query.filter_by(shop_id=user.shop_id, role=role).with_entities(User.employee_code).all()
+            nums = []
+            for row in rows:
+                code = row[0] or ''
+                match = re.fullmatch(prefix + r'-(\\d+)', code)
+                if match:
+                    nums.append(int(match.group(1)))
+            employee_code = prefix + '-' + str(max(nums, default=0) + 1)
             st = User(
-                shop_id=user.shop_id, name=name, email=email,
-                role=role, gender=gender, avatar_url=DEFAULT_AVATARS[gender]
+                shop_id=user.shop_id, employee_code=employee_code,
+                name=name, email=email, role=role, gender=gender,
+                avatar_url=DEFAULT_AVATARS[gender]
             )
             st.set_password(password)
             db.session.add(st)
@@ -1342,6 +1367,7 @@ def ensure_columns():
     """Safely adds new columns on existing PostgreSQL/SQLite tables without dropping data."""
     alter_statements = [
         "ALTER TABLE users ADD COLUMN phone VARCHAR(20)",
+        "ALTER TABLE users ADD COLUMN employee_code VARCHAR(24)",
         "ALTER TABLE shops ADD COLUMN address VARCHAR(240)",
         "ALTER TABLE shops ADD COLUMN city VARCHAR(100)",
         "ALTER TABLE shops ADD COLUMN district VARCHAR(100)",
