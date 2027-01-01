@@ -1088,6 +1088,43 @@ def settings_page(user):
     shop = db.session.get(Shop, user.shop_id) if user.shop_id else None
     if request.method == 'POST':
         action = request.form.get('action', 'password')
+
+        if user.role == 'SUPER_ADMIN':
+            if action == 'save_subscription_upi':
+                upi_id = request.form.get('subscription_upi_id', '').strip()
+                if upi_id and not UPI_REGEX.match(upi_id):
+                    flash('Valid platform UPI ID daalein.', 'error')
+                    return redirect(url_for('settings_page'))
+                setting = PlatformSetting.query.filter_by(key='subscription_upi_id').first()
+                if not setting:
+                    setting = PlatformSetting(key='subscription_upi_id', value=upi_id)
+                    db.session.add(setting)
+                else:
+                    setting.value = upi_id
+                db.session.commit()
+                flash('Subscription UPI ID save ho gayi.', 'success')
+                return redirect(url_for('settings_page'))
+
+            if action == 'create_coupon':
+                code = request.form.get('code', '').strip().upper()
+                try:
+                    discount_percent = int(request.form.get('discount_percent', 20))
+                    max_uses = int(request.form.get('max_uses', 100))
+                except (TypeError, ValueError):
+                    discount_percent, max_uses = 0, 0
+                if not code or len(code) > 40 or not (1 <= discount_percent <= 90) or max_uses < 1:
+                    flash('Valid coupon code, 1-90% discount aur kam se kam 1 max use daalein.', 'error')
+                elif Coupon.query.filter_by(code=code).first():
+                    flash('Yeh coupon code pehle se maujood hai.', 'error')
+                else:
+                    db.session.add(Coupon(code=code, discount_percent=discount_percent, max_uses=max_uses))
+                    db.session.commit()
+                    flash(f'Coupon {code} ({discount_percent}% off) ban gaya!', 'success')
+                return redirect(url_for('settings_page'))
+
+            flash('Invalid settings action.', 'error')
+            return redirect(url_for('settings_page'))
+
         if action == 'shop_settings' and user.role == 'OWNER' and shop:
             shop_name = request.form.get('shop_name', '').strip()
             upi_id = request.form.get('upi_id', '').strip()
@@ -1114,7 +1151,14 @@ def settings_page(user):
 
     days_left = max(0, (shop.trial_ends_at - datetime.utcnow()).days) if shop and shop.trial_ends_at else 0
     my_payments = Payment.query.filter_by(shop_id=user.shop_id).order_by(Payment.id.desc()).limit(5).all() if user.shop_id else []
-    return render_template('settings.html', user=user, shop=shop, days_left=days_left, my_payments=my_payments)
+    return render_template(
+        'settings.html',
+        user=user,
+        shop=shop,
+        days_left=days_left,
+        my_payments=my_payments,
+        subscription_upi_id=get_platform_upi_id() if user.role == 'SUPER_ADMIN' else '',
+    )
 
 # ===== COUPON & MANUAL UPI SUBSCRIPTION API =====
 def get_platform_upi_id():
@@ -1226,22 +1270,7 @@ def manual_subscription_submit(user):
 @login_required(roles=['SUPER_ADMIN'])
 def manage_coupons(user):
     if request.method == 'POST':
-        action = request.form.get('action', 'create')
-
-        if action == 'save_subscription_upi':
-            upi_id = request.form.get('subscription_upi_id', '').strip()
-            if upi_id and not UPI_REGEX.match(upi_id):
-                flash('Valid platform UPI ID daalein.', 'error')
-                return redirect(url_for('manage_coupons'))
-            setting = PlatformSetting.query.filter_by(key='subscription_upi_id').first()
-            if not setting:
-                setting = PlatformSetting(key='subscription_upi_id', value=upi_id)
-                db.session.add(setting)
-            else:
-                setting.value = upi_id
-            db.session.commit()
-            flash('Subscription UPI ID save ho gayi.', 'success')
-            return redirect(url_for('manage_coupons'))
+        action = request.form.get('action', '')
 
         if action == 'approve_payment':
             try:
@@ -1339,17 +1368,7 @@ def manage_coupons(user):
                 flash(f'Delete error: {str(e)}', 'error')
             return redirect(url_for('manage_coupons'))
 
-        code = request.form.get('code', '').strip().upper()
-        discount_percent = int(request.form.get('discount_percent', 10))
-        max_uses = int(request.form.get('max_uses', 100))
-        if not code or not (1 <= discount_percent <= 90):
-            flash('Valid coupon code aur 1-90% discount daalein.', 'error')
-        elif Coupon.query.filter_by(code=code).first():
-            flash('Yeh coupon code pehle se maujood hai.', 'error')
-        else:
-            db.session.add(Coupon(code=code, discount_percent=discount_percent, max_uses=max_uses))
-            db.session.commit()
-            flash(f'Coupon {code} ({discount_percent}% off) ban gaya!', 'success')
+        flash('Invalid action.', 'error')
         return redirect(url_for('manage_coupons'))
 
     coupons = Coupon.query.order_by(Coupon.id.desc()).all()

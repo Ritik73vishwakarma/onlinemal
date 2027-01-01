@@ -1,6 +1,36 @@
 {% extends "base.html" %}
 {% block title %}Settings & Subscription — Online Dukan powered by Rmind{% endblock %}
 {% block content %}
+  {% if user.role == 'SUPER_ADMIN' %}
+  <div class="page-header">
+    <h1>Settings</h1>
+    <span class="badge green">Platform Settings</span>
+  </div>
+  <div class="settings-grid">
+    <div class="card purple-border">
+      <h3 style="margin-top:0;">Platform Subscription UPI</h3>
+      <p style="color:var(--muted);">Yeh UPI ID platform subscription payments ke liye hai. Shop ke POS UPI ID se alag rahegi.</p>
+      <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="save_subscription_upi">
+        <p><label>Platform UPI ID</label><input name="subscription_upi_id" value="{{ subscription_upi_id }}" placeholder="yourname@bank" autocomplete="off"></p>
+        <button class="btn-gradient" type="submit">Save UPI ID</button>
+      </form>
+    </div>
+    <div class="card purple-border">
+      <h3 style="margin-top:0;">Create Discount Coupon</h3>
+      <form method="POST" class="form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="create_coupon">
+        <div><label>Coupon Code</label><input name="code" placeholder="RMIND20" maxlength="40" required></div>
+        <div><label>Discount (%)</label><input type="number" name="discount_percent" min="1" max="90" value="20" required></div>
+        <div><label>Max Uses</label><input type="number" name="max_uses" min="1" value="100" required></div>
+        <div style="display:flex;align-items:end;"><button class="btn-gradient" type="submit">Create Coupon</button></div>
+      </form>
+      <p style="color:var(--muted);font-size:.82rem;margin-bottom:0;">Created coupons ka status aur usage Coupons section mein manage kar sakte hain.</p>
+    </div>
+  </div>
+  {% else %}
   <div class="page-header">
     <h1>Settings & Subscription</h1>
     {% if shop %}
@@ -113,4 +143,5 @@
     </script>
     {% endif %}
   </div>
+  {% endif %}
 {% endblock %}
