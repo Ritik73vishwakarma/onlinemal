@@ -118,7 +118,7 @@ class Payment(db.Model):
     __tablename__ = 'payments'
     id = db.Column(db.Integer, primary_key=True)
     shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=False, index=True)
-        payment_method = db.Column(db.String(20), default='manual')  # manual platform subscription approval
+    payment_method = db.Column(db.String(20), default='manual')  # manual platform subscription approval
     utr_ref = db.Column(db.String(64), nullable=True, index=True)
     payer_name = db.Column(db.String(120), nullable=True)
     plan_id = db.Column(db.String(20), nullable=False)  # monthly_199 / semi_499
@@ -145,3 +145,10 @@ class LoginAttempt(db.Model):
     attempt_key = db.Column(db.String(64), unique=True, nullable=False, index=True)
     attempt_count = db.Column(db.Integer, nullable=False, default=0)
     window_started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class PlatformSetting(db.Model):
+    __tablename__ = 'platform_settings'
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(64), unique=True, nullable=False)
+    value = db.Column(db.String(255), nullable=False, default='')
