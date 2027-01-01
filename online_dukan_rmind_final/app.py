@@ -460,8 +460,15 @@ def login():
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
+        shop_code = request.form.get('shop_code', '').strip().upper()
+        employee_code = request.form.get('employee_code', '').strip().upper()
         user = User.query.filter_by(email=email).first()
-        if not user or not user.check_password(password):
+        identity_ok = bool(user)
+        if user and user.role == 'OWNER':
+            identity_ok = bool(user.shop_id and shop_code == f'SHOP-{user.shop_id:04d}')
+        elif user and user.role in ('COUNTER', 'INVENTORY'):
+            identity_ok = bool(user.employee_code and employee_code == user.employee_code)
+        if not user or not identity_ok or not user.check_password(password):
             flash('Galat email ya password.', 'error')
             return render_template('login.html'), 401
         session.clear()
