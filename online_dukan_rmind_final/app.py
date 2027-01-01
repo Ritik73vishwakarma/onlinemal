@@ -1122,6 +1122,16 @@ def settings_page(user):
                     flash(f'Coupon {code} ({discount_percent}% off) ban gaya!', 'success')
                 return redirect(url_for('settings_page'))
 
+            if action == 'password':
+                new_pw = request.form.get('new_password', '')
+                if len(new_pw) >= 6:
+                    user.set_password(new_pw)
+                    db.session.commit()
+                    flash('Password change ho gaya.', 'success')
+                else:
+                    flash('Password kam se kam 6 characters ka hona chahiye.', 'error')
+                return redirect(url_for('settings_page'))
+
             flash('Invalid settings action.', 'error')
             return redirect(url_for('settings_page'))
 
