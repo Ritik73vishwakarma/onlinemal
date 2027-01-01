@@ -642,58 +642,6 @@ def pos_page(user):
         today_str=datetime.utcnow().strftime('%d %b %Y'),
     )
 
-@app.route('/api/pos/generate-upi-uri', methods=['POST'])
-@login_required(roles=['OWNER', 'COUNTER'])
-def generate_upi_uri(user):
-    data = request.get_json() or {}
-    items = data.get('items') or []
-    try:
-        discount_rupees = float(data.get('discount_rupees') or 0)
-        if not math.isfinite(discount_rupees) or discount_rupees < 0:
-            raise ValueError
-    except (TypeError, ValueError):
-        return jsonify({'error': 'Invalid discount amount.'}), 400
-    if not items:
-        return jsonify({'error': 'Cart khali hai.'}), 400
-    shop = db.session.get(Shop, user.shop_id)
-    if not shop or not shop.upi_id:
-        return jsonify({'error': 'Owner ne Settings me UPI ID set nahi kiya hai.'}), 400
-
-    subtotal_paise = 0
-    for it in items:
-        pid = int(it.get('id', 0))
-        qty = int(it.get('qty', 0))
-        if qty <= 0:
-            continue
-        p = Product.query.filter_by(id=pid, shop_id=user.shop_id).first()
-        if p:
-            subtotal_paise += p.price_paise * qty
-
-    gst_paise = int(round(subtotal_paise * ((shop.gst_percent or 0) / 100.0)))
-    disc_paise = int(round(discount_rupees * 100))
-    if disc_paise > subtotal_paise + gst_paise:
-        return jsonify({'error': 'Discount bill amount se zyada nahi ho sakta.'}), 400
-    total_paise = subtotal_paise + gst_paise - disc_paise
-    if total_paise <= 0:
-        return jsonify({'error': 'UPI QR ke liye bill amount zero nahi ho sakta.'}), 400
-    amount_str = f"{total_paise / 100:.2f}"
-
-    params = {
-        'pa': shop.upi_id,
-        'pn': shop.name,
-        'am': amount_str,
-        'cu': 'INR',
-        'tn': 'Online Dukan Bill'
-    }
-    upi_uri = 'upi://pay?' + urllib.parse.urlencode(params)
-    return jsonify({
-        'upi_id': shop.upi_id,
-        'amount_str': amount_str,
-        'total_paise': total_paise,
-        'upi_uri': upi_uri,
-        'qr_url': f'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={urllib.parse.quote(upi_uri)}'
-    })
-
 @app.route('/api/pos/stock', methods=['GET'])
 @login_required(roles=['OWNER', 'COUNTER'])
 def pos_stock(user):
@@ -821,7 +769,7 @@ def pos_checkout(user):
             profit_paise=profit_paise,
             cash_received_paise=cash_rec_paise,
             change_returned_paise=change_paise,
-            status='Pending' if payment_mode == 'UDHAAR' else 'Paid'
+            status='Pending' if payment_mode in ('UDHAAR', 'UPI') else 'Paid'
         )
         db.session.add(sale)
         db.session.flush()
@@ -860,6 +808,22 @@ def pos_checkout(user):
         'created_at': sale.created_at.strftime('%d %b %Y, %I:%M %p'),
         'stock_updates': stock_updates,
     })
+
+@app.route('/api/pos/sales/<int:sale_id>/confirm-payment', methods=['POST'])
+@login_required(roles=['OWNER', 'COUNTER'])
+def confirm_pos_payment(user, sale_id):
+    sale = Sale.query.filter_by(id=sale_id, shop_id=user.shop_id).with_for_update().first()
+    if not sale:
+        return jsonify({'error': 'Bill nahi mila.'}), 404
+    if sale.payment_mode != 'UPI':
+        return jsonify({'error': 'Sirf soundbox mode ke pending bill confirm kiye ja sakte hain.'}), 400
+    if sale.status == 'Paid':
+        return jsonify({'ok': True, 'status': 'Paid', 'already_confirmed': True})
+    if sale.status != 'Pending':
+        return jsonify({'error': 'Bill ab confirm nahi kiya ja sakta.'}), 409
+    sale.status = 'Paid'
+    db.session.commit()
+    return jsonify({'ok': True, 'status': 'Paid', 'sale_id': sale.id})
 
 @app.route('/inventory', methods=['GET', 'POST'])
 @login_required(roles=['OWNER', 'INVENTORY'])
