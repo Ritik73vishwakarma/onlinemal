@@ -8,12 +8,8 @@
   <title>{% block title %}Online Dukan — powered by Rmind{% endblock %}</title>
   <link rel="manifest" href="/static/manifest.json">
   <meta name="theme-color" content="#6366f1">
+  <link rel="apple-touch-icon" href="/static/images/logo-192.png">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-  <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/static/sw.js');
-    }
-  </script>
 </head>
 <body>
   <div class="app-shell">
@@ -54,7 +50,7 @@
           <span class="nav-letter">📋</span><span class="nav-full">Reports</span>
         </a>
         <a href="{{ url_for('staff_page') }}" class="nav-item {{ 'active' if request.endpoint=='staff_page' }}" title="Staff">
-          <span class="nav-letter">	👨‍💼</span><span class="nav-full">Staff</span>
+          <span class="nav-letter">👨‍💼</span><span class="nav-full">Staff</span>
         </a>
         {% endif %}
         {% if current_user.role == 'SUPER_ADMIN' %}
@@ -70,11 +66,14 @@
           <img src="{{ current_user.avatar_url }}" alt="Avatar" class="nav-avatar" onerror="this.style.display='none'">
           <span class="nav-full">{{ current_user.name }}</span>
         </a>
-        <button id="installAppBtn" style="display: none;" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow-md flex items-center gap-2 transition">
-        <span>📲</span> Install App
+
+        <!-- Fixed Install App Button (sidebar theme match) -->
+        <button id="installAppBtn" type="button" class="nav-item" title="Install App" style="display: none; width: 100%; background: none; border: none; cursor: pointer; text-align: left; color: inherit; font: inherit;">
+          <span class="nav-letter">📲</span><span class="nav-full">Install App</span>
         </button>
+
         <a href="{{ url_for('logout') }}" class="nav-item" title="Logout">
-          <span class="nav-letter">	⏻</span><span class="nav-full">Logout</span>
+          <span class="nav-letter">⏻</span><span class="nav-full">Logout</span>
         </a>
       </div>
     </aside>
@@ -87,5 +86,45 @@
     </main>
   </div>
   <div id="printReceiptArea"></div>
+
+  <!-- PWA Service Worker & Install Button Script -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js')
+          .then((reg) => console.log('PWA SW registered:', reg.scope))
+          .catch((err) => console.log('PWA SW failed:', err));
+      });
+    }
+
+    let deferredPrompt;
+    const installBtn = document.getElementById('installAppBtn');
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (installBtn) {
+        installBtn.style.display = 'flex';
+      }
+    });
+
+    if (installBtn) {
+      installBtn.addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        if (outcome === 'accepted') {
+          installBtn.style.display = 'none';
+        }
+      });
+    }
+
+    window.addEventListener('appinstalled', () => {
+      if (installBtn) {
+        installBtn.style.display = 'none';
+      }
+    });
+  </script>
 </body>
 </html>
