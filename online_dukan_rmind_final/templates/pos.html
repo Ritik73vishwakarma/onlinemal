@@ -91,8 +91,14 @@
       </div>
 
       <div id="upiBox" style="display:none;padding:12px;border:1px solid var(--cyan);border-radius:12px;margin-bottom:10px;">
-        <strong style="color:var(--cyan);">Soundbox Payment</strong>
-        <p style="margin:6px 0 0;color:var(--muted);font-size:.88rem;">Customer se payment lein. Soundbox par payment received announcement sunne ke baad hi bill banayein. Bill save hone ke baad confirmation poochha jayega.</p>
+        <strong style="color:var(--cyan);">UPI QR Payment</strong>
+        <p style="margin:6px 0;color:var(--muted);font-size:.88rem;">Customer se neeche diya QR scan karwa kar payment karayein. QR aapki Settings wali Shop UPI ID aur current bill amount se banega.</p>
+        <div style="text-align:center;background:#fff;border-radius:10px;padding:10px;min-height:150px;">
+          <img id="upiQrImg" alt="Shop UPI payment QR" style="display:none;width:190px;height:190px;max-width:100%;margin:auto;">
+          <p id="upiQrStatus" style="color:#334155;margin:12px 0;">Cart mein item add karke UPI select karein.</p>
+        </div>
+        <p id="upiQrInfo" style="font-size:.85rem;margin:8px 0 0;color:var(--muted);"></p>
+        <p style="font-size:.82rem;margin:6px 0 0;color:var(--muted);">Payment soundbox par received announce hone ke baad hi confirmation karein.</p>
       </div>
 
       <button class="btn-gradient" style="width:100%;margin-top:8px;" onclick="confirmCheckout()">Confirm Payment & Print Bill</button>
@@ -534,6 +540,45 @@
       if (btn) btn.classList.add('active');
       document.getElementById('cashBox').style.display = (mode === 'CASH') ? 'block' : 'none';
       document.getElementById('upiBox').style.display = (mode === 'UPI') ? 'block' : 'none';
+      if (mode === 'UPI') fetchUpiQr();
+    }
+
+    let upiQrRequest = 0;
+    async function fetchUpiQr() {
+      const image = document.getElementById('upiQrImg');
+      const status = document.getElementById('upiQrStatus');
+      const info = document.getElementById('upiQrInfo');
+      const requestId = ++upiQrRequest;
+      if (!cart.length || grandTotalRupees <= 0) {
+        image.style.display = 'none';
+        status.style.display = 'block';
+        status.textContent = 'Pehle cart mein item add karein.';
+        info.textContent = '';
+        return;
+      }
+      status.style.display = 'block';
+      status.textContent = 'UPI QR ban raha hai...';
+      image.style.display = 'none';
+      try {
+        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const response = await fetch('/api/pos/generate-upi-uri', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+          body: JSON.stringify({amount: grandTotalRupees})
+        });
+        const data = await response.json();
+        if (requestId !== upiQrRequest) return;
+        if (!response.ok) throw new Error(data.error || 'UPI QR nahi ban paya.');
+        image.src = data.qr_data;
+        image.style.display = 'block';
+        status.style.display = 'none';
+        info.textContent = 'UPI ID: ' + data.upi_id + ' | Amount: ₹' + Number(data.amount).toFixed(2);
+      } catch (error) {
+        if (requestId !== upiQrRequest) return;
+        status.textContent = error.message || 'UPI QR load nahi hua.';
+        info.textContent = 'Settings mein Shop UPI ID check karein.';
+      }
     }
 
     async function confirmCheckout() {
