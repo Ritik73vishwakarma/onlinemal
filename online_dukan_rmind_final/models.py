@@ -34,6 +34,7 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     shop_id = db.Column(db.Integer, db.ForeignKey('shops.id'), nullable=True, index=True)
     employee_code = db.Column(db.String(24), nullable=True, index=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
     name = db.Column(db.String(100), nullable=False)
     phone = db.Column(db.String(20), nullable=True)  # Registration mobile number
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
@@ -134,6 +135,15 @@ class PasswordResetOTP(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(120), nullable=False, index=True)
     otp_code = db.Column(db.String(6), nullable=False)
+    purpose = db.Column(db.String(20), nullable=False, default='registration', index=True)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
     expires_at = db.Column(db.DateTime, nullable=False)
     is_used = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class LoginAttempt(db.Model):
+    __tablename__ = 'login_attempts'
+    id = db.Column(db.Integer, primary_key=True)
+    attempt_key = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    window_started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
