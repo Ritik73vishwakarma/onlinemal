@@ -1,72 +1,46 @@
-const CACHE_NAME = 'online-dukaan-pwa-v2';
-const APP_SHELL = [
-  '/static/manifest.json',
-  '/static/image/logo-192.png',
-  '/static/image/logo-512.png',
-  '/static/css/style.css',
-  '/static/offline.html'
-];
+const SHELL_CACHE = 'online-dukaan-shell-v3';
+const PAGE_CACHE = 'online-dukaan-pages-v3';
+const APP_SHELL = ['/static/manifest.json', '/static/css/style.css', '/static/offline.html'];
 
-self.addEventListener('install', function (event) {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(function (cache) { return cache.addAll(APP_SHELL); })
-      .then(function () { return self.skipWaiting(); })
-  );
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
 });
-
-self.addEventListener('activate', function (event) {
-  event.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (key) {
-        return key !== CACHE_NAME;
-      }).map(function (key) { return caches.delete(key); }));
-    }).then(function () { return self.clients.claim(); })
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('online-dukaan-pwa-') || (key.startsWith('online-dukaan-shell-') && key !== SHELL_CACHE)).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
-
-self.addEventListener('fetch', function (event) {
-  const request = event.request;
-  const url = new URL(request.url);
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'CLEAR_PRIVATE_PAGES') event.waitUntil(caches.delete(PAGE_CACHE));
+});
+self.addEventListener('fetch', event => {
+  const request = event.request, url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-
-  // Keep private and transactional pages network-only.
-  const privatePrefixes = ['/api/', '/dashboard', '/pos', '/inventory',
-    '/customers', '/sales', '/reports', '/settings', '/profile',
-    '/super-admin', '/login', '/register', '/logout'];
-  if (privatePrefixes.some(function (prefix) { return url.pathname.startsWith(prefix); })) return;
-
-  if (request.mode === 'navigate') {
-    if (url.pathname === '/') {
-      event.respondWith(
-        fetch(request).then(function (response) {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(function (cache) { cache.put('/', copy); });
-          }
-          return response;
-        }).catch(function () {
-          return caches.match('/').then(function (cached) {
-            return cached || caches.match('/static/offline.html');
-          });
-        })
-      );
-    }
+  const path = url.pathname;
+  const excluded = ['/api/', '/login', '/register', '/forgot-password', '/logout', '/sw.js', '/health', '/registration-slip'];
+  if (excluded.some(prefix => path === prefix || path.startsWith(prefix))) return;
+  const wantsHtml = request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html');
+  if (wantsHtml) {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok && (response.headers.get('content-type') || '').includes('text/html')) {
+          const cache = await caches.open(PAGE_CACHE); await cache.put(request, response.clone());
+        }
+        return response;
+      } catch (error) {
+        return (await caches.match(request, {cacheName: PAGE_CACHE})) || caches.match('/static/offline.html', {cacheName: SHELL_CACHE});
+      }
+    })());
     return;
   }
-
-  if (url.pathname.startsWith('/static/')) {
-    event.respondWith(
-      caches.match(request).then(function (cached) {
-        if (cached) return cached;
-        return fetch(request).then(function (response) {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(function (cache) { cache.put(request, copy); });
-          }
-          return response;
-        });
-      })
-    );
+  if (path.startsWith('/static/')) {
+    event.respondWith((async () => {
+      const cached = await caches.match(request, {cacheName: SHELL_CACHE}) || await caches.match(request);
+      if (cached) return cached;
+      try {
+        const response = await fetch(request);
+        if (response.ok) { const cache = await caches.open(SHELL_CACHE); await cache.put(request, response.clone()); }
+        return response;
+      } catch (error) { return new Response('', {status:503, statusText:'Offline'}); }
+    })());
   }
 });
