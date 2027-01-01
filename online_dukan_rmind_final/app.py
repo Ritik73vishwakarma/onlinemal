@@ -36,7 +36,7 @@ try:
 except ImportError:
     razorpay = None
 
-from models import db, Shop, User, Product, Customer, Sale, SaleItem, Coupon, Payment, PasswordResetOTP
+from models import db, Shop, User, Product, Customer, Sale, SaleItem, Coupon, Payment, PasswordResetOTP, LoginAttempt
 
 load_dotenv()
 
@@ -1264,6 +1264,8 @@ def verify_subscription(user):
     payment = Payment.query.filter_by(razorpay_order_id=order_id, shop_id=user.shop_id).first()
     if not payment:
         return jsonify({'error': 'Order not found'}), 404
+    if payment.plan_id not in PLANS:
+        return jsonify({'error': 'Invalid plan on this order.'}), 400
     if payment.status == 'paid':
         shop_existing = db.session.get(Shop, user.shop_id)
         return jsonify({
