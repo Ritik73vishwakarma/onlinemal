@@ -122,12 +122,29 @@
           <th>Action</th>
         </tr>
         {% for o in owners %}
-        <tr>
+        {% set sh = shop_map.get(o.shop_id) %}
+        {% set stats = owner_stats.get(o.id, {}) %}
+        <tr class="owner-detail-row" tabindex="0" role="button"
+            onclick="showOwnerDetails(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showOwnerDetails(this)}"
+            data-details='{{ {
+              "name": o.name, "phone": o.phone or "-", "email": o.email, "role": o.role,
+              "gender": o.gender or "-", "registered": o.created_at.strftime("%d %b %Y %I:%M %p") if o.created_at else "-",
+              "shop": sh.name if sh else "-", "address": sh.address or "-" if sh else "-",
+              "city": sh.city or "-" if sh else "-", "district": sh.district or "-" if sh else "-",
+              "state": sh.state or "-" if sh else "-", "pincode": sh.pincode or "-" if sh else "-",
+              "gst": sh.gst_percent if sh else "-", "upi": sh.upi_id or "-" if sh else "-",
+              "plan": sh.plan_type or "-" if sh else "-",
+              "trial": sh.trial_ends_at.strftime("%d %b %Y") if sh and sh.trial_ends_at else "-",
+              "subscription": sh.subscription_active_until.strftime("%d %b %Y") if sh and sh.subscription_active_until else "-",
+              "products": stats.get("products", 0), "customers": stats.get("customers", 0),
+              "sales": stats.get("sales", 0), "payments": stats.get("payments", 0)
+            }|tojson|forceescape }}'>
           <td>
             <strong>{{ o.name }}</strong>
-            {% if o.shop_id in shop_map %}
-              <div style="font-size:0.78rem;color:var(--muted);">{{ shop_map[o.shop_id].name }}</div>
+            {% if sh %}
+              <div style="font-size:0.78rem;color:var(--muted);">{{ sh.name }}</div>
             {% endif %}
+            <small style="display:block;color:var(--cyan);">View full details ↗</small>
           </td>
           <td>{{ o.phone or '-' }}</td>
           <td>{{ o.email }}</td>
@@ -141,7 +158,7 @@
             {% endif %}
           </td>
           <td>
-            <form method="POST" style="display:flex;gap:6px;">
+            <form method="POST" style="display:flex;gap:6px;" onclick="event.stopPropagation()">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="reset_owner_pw">
               <input type="hidden" name="user_id" value="{{ o.id }}">
@@ -150,7 +167,7 @@
             </form>
           </td>
           <td>
-            <form method="POST" style="display:inline;" onsubmit="return confirm('Kya aap sure hain? Isse {{ o.email }} aur iski poori shop ka saara data permanently delete ho jayega!')">
+            <form method="POST" style="display:inline;" onclick="event.stopPropagation()" onsubmit="return confirm('Kya aap sure hain? Isse {{ o.email }} aur iski poori shop ka saara data permanently delete ho jayega!')">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="delete_owner">
               <input type="hidden" name="user_id" value="{{ o.id }}">
@@ -162,4 +179,47 @@
       </table>
     </div>
   </div>
+
+  <div id="ownerDetailsModal" class="card" role="dialog" aria-modal="true" aria-labelledby="ownerDetailsTitle" style="display:none;position:fixed;inset:5%;z-index:10000;overflow:auto;background:#0f172a;border:1px solid var(--cyan);box-shadow:0 20px 60px #000b;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:0;background:#0f172a;padding:8px 0;z-index:1;">
+      <h2 id="ownerDetailsTitle" style="margin:0;">Registered Shop Details</h2>
+      <button type="button" class="btn-outline" onclick="closeOwnerDetails()">Close ✕</button>
+    </div>
+    <div id="ownerDetailsBody" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:16px;"></div>
+    <p style="color:var(--muted);margin-top:14px;">Password is never displayed. Reset it only through the Reset Password action.</p>
+  </div>
+  <style>
+    .owner-detail-row { cursor:pointer; }
+    .owner-detail-row:hover, .owner-detail-row:focus { background:rgba(34,211,238,.08); outline:1px solid var(--cyan); }
+    .owner-info-card { padding:12px;border:1px solid var(--border);border-radius:12px;background:rgba(255,255,255,.03);min-width:0; }
+    .owner-info-card h4 { margin:0 0 8px;color:var(--cyan); }
+    .owner-info-card p { margin:5px 0;overflow-wrap:anywhere; }
+  </style>
+  <script>
+    function showOwnerDetails(row) {
+      let d = {};
+      try { d = JSON.parse(row.dataset.details || '{}'); } catch (e) { return; }
+      const groups = [
+        ['Owner Profile', [['Owner name',d.name],['Phone',d.phone],['Email',d.email],['Role',d.role],['Gender',d.gender],['Registered',d.registered]]],
+        ['Shop Location', [['Shop name',d.shop],['Address',d.address],['Village / City',d.city],['District',d.district],['State',d.state],['PIN code',d.pincode]]],
+        ['Business Settings', [['GST (%)',d.gst],['UPI ID',d.upi],['Plan',d.plan],['Trial valid till',d.trial],['Subscription valid till',d.subscription]]],
+        ['Saved Records', [['Products',d.products],['Customers',d.customers],['Sales',d.sales],['Payment records',d.payments]]]
+      ];
+      const body = document.getElementById('ownerDetailsBody');
+      body.replaceChildren();
+      groups.forEach(([title,items]) => {
+        const card=document.createElement('section'); card.className='owner-info-card';
+        const h=document.createElement('h4'); h.textContent=title; card.appendChild(h);
+        items.forEach(([label,value]) => {
+          const p=document.createElement('p'); const strong=document.createElement('strong');
+          strong.textContent=label+': '; p.appendChild(strong);
+          p.appendChild(document.createTextNode(value == null ? '-' : String(value))); card.appendChild(p);
+        });
+        body.appendChild(card);
+      });
+      document.getElementById('ownerDetailsModal').style.display='block';
+    }
+    function closeOwnerDetails(){document.getElementById('ownerDetailsModal').style.display='none';}
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOwnerDetails();});
+  </script>
 {% endblock %}
