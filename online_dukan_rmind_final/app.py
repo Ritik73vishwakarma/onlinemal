@@ -417,7 +417,19 @@ def register():
         session['user_id'] = user.id
         session['reg_slip_user_id'] = user.id
         flash('Registration successful! Aapka 10-day free trial shuru ho gaya hai.', 'success')
-        return redirect(url_for('registration_slip'))
+        # Show the password only in this immediate response so the owner can print it.
+        # Never persist plaintext passwords in the signed Flask session or database.
+        response = app.make_response(render_template(
+            'registration_slip.html',
+            user=user,
+            shop=shop,
+            once_pwd=password,
+            DEFAULT_AVATARS=DEFAULT_AVATARS,
+        ))
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
 
     return render_template('register.html')
 
@@ -432,12 +444,16 @@ def registration_slip():
     if session.get('user_id') and int(session.get('user_id')) != int(user.id):
         return redirect(url_for('dashboard'))
     shop = db.session.get(Shop, user.shop_id) if user.shop_id else None
-    return render_template(
+    response = app.make_response(render_template(
         'registration_slip.html',
         user=user,
         shop=shop,
+        once_pwd=None,
         DEFAULT_AVATARS=DEFAULT_AVATARS,
-    )
+    ))
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+    response.headers['Pragma'] = 'no-cache'
+    return response
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
