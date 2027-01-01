@@ -53,19 +53,23 @@
           <small style="color:var(--cyan);font-weight:700;">MONTHLY</small>
           <h2 style="margin:6px 0;">₹199 <small style="font-size:0.85rem;color:var(--muted);">/ 1 Month</small></h2>
           <p style="font-size:0.85rem;color:var(--muted);">Unlimited Bills • Staff Roles</p>
-          <button class="btn-gradient" style="width:100%;" type="button" onclick="requestPlanApproval('monthly_199')">Request Approval</button>
+          <button class="btn-gradient" style="width:100%;" type="button" onclick="showSubscriptionQr('monthly_199')">Pay & Request Approval</button>
         </div>
         <div class="plan-card popular">
           <small style="color:var(--pink);font-weight:700;">BEST VALUE • SAVE 58%</small>
           <h2 style="margin:6px 0;">₹499 <small style="font-size:0.85rem;color:var(--muted);">/ 6 Months</small></h2>
           <p style="font-size:0.85rem;color:var(--muted);">All Features • Priority Support • GST Ready</p>
-          <button class="btn-gradient" style="width:100%;" type="button" onclick="requestPlanApproval('semi_499')">Request Approval</button>
+          <button class="btn-gradient" style="width:100%;" type="button" onclick="showSubscriptionQr('semi_499')">Pay & Request Approval</button>
         </div>
       </div>
 
-      <div style="margin-top:16px;padding:14px;border-radius:12px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.35);">
-        <h4 style="margin:0 0 8px;color:var(--cyan);">Manual Payment & Approval</h4>
-        <p style="margin:0;color:var(--muted);font-size:.9rem;">App ke andar UPI, QR ya payment gateway nahi hai. Plan ki payment app ke bahar agreed method se karein. Payment receive hone ki pushti ke baad Super Admin request approve karke plan activate karega.</p>
+      <div id="subscriptionPayBox" style="display:none;margin-top:16px;padding:16px;border-radius:12px;background:rgba(15,23,42,.85);border:1px solid rgba(56,189,248,.35);">
+        <h4 style="color:var(--cyan);">Scan & Pay Subscription</h4><p id="subscriptionPayInfo"></p>
+        <img id="subscriptionQrImage" alt="Subscription UPI QR" style="display:block;width:220px;max-width:100%;background:white;padding:10px;border-radius:10px;margin:12px auto;">
+        <p id="subscriptionUpiText" style="text-align:center;font-weight:700;"></p>
+        <p><label>Payment kis naam se kiya?</label><input id="subscriptionPayerName" maxlength="120" placeholder="UPI app mein dikhne wala naam"></p>
+        <p><label>UTR / UPI Reference Number</label><input id="subscriptionUtr" maxlength="64" placeholder="UTR / reference number"></p>
+        <button class="btn-gradient" type="button" onclick="submitSubscriptionPayment()">Submit for Super Admin Approval</button>
       </div>
 
       <p id="subStatus" style="margin-top:12px;color:var(--cyan);font-size:0.9rem;"></p>
@@ -91,55 +95,22 @@
     </div>
 
     <script>
-      let selectedPlanId = null;
-      function getCsrfToken() {
-        const meta = document.querySelector('meta[name="csrf-token"]');
-        return meta ? meta.content : '{{ csrf_token() }}';
+      let selectedPlanId=null;
+      function getCsrfToken(){const m=document.querySelector('meta[name="csrf-token"]');return m?m.content:'{{ csrf_token() }}';}
+      async function applyCoupon(){
+        const code=document.getElementById('couponInput').value.trim(),msg=document.getElementById('couponMsg'),plan=selectedPlanId||'semi_499';
+        try{const r=await fetch('/api/coupon/preview',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()},body:JSON.stringify({plan_id:plan,coupon_code:code})});const d=await r.json();msg.style.color=d.valid?'#10b981':'#ef4444';msg.textContent=d.valid?'Coupon applied! '+d.discount_percent+'% off (Payable: ₹'+d.final_rupees+')':(d.error||'Invalid coupon');}catch(e){msg.textContent='Coupon check error.';}
       }
-      async function applyCoupon() {
-        const code = document.getElementById('couponInput').value.trim();
-        const msg = document.getElementById('couponMsg');
-        const planId = selectedPlanId || 'semi_499';
-        try {
-          const res = await fetch('/api/coupon/preview', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken()},
-            body: JSON.stringify({plan_id: planId, coupon_code: code})
-          });
-          const d = await res.json();
-          msg.style.color = d.valid ? '#10b981' : '#ef4444';
-          msg.textContent = d.valid ? `Coupon applied! ${d.discount_percent}% off (Payable: ₹${d.final_rupees})` : (d.error || 'Invalid coupon');
-        } catch (err) {
-          msg.style.color = '#ef4444';
-          msg.textContent = 'Coupon check error. Dobara try karein.';
-        }
+      async function showSubscriptionQr(plan){
+        selectedPlanId=plan;const box=document.getElementById('subscriptionPayBox'),status=document.getElementById('subStatus');status.textContent='UPI QR ban raha hai...';box.style.display='none';
+        try{const r=await fetch('/api/subscription/upi-qr',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()},body:JSON.stringify({plan_id:plan,coupon_code:document.getElementById('couponInput').value.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error||'QR generate nahi hua');document.getElementById('subscriptionQrImage').src=d.qr_data;document.getElementById('subscriptionPayInfo').textContent=(plan==='monthly_199'?'Monthly Plan':'6-Month Plan')+' — ₹'+d.amount;document.getElementById('subscriptionUpiText').textContent='UPI ID: '+d.upi_id;box.style.display='block';status.textContent='QR scan karke payment karein, phir payer name aur UTR submit karein.';}catch(e){status.textContent=e.message;}
       }
-      async function requestPlanApproval(planId) {
-        selectedPlanId = planId;
-        const status = document.getElementById('subStatus');
-        status.style.color = '#38bdf8';
-        status.textContent = 'Approval request submit ho rahi hai...';
-        try {
-          const res = await fetch('/api/subscription/manual-submit', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken()},
-            body: JSON.stringify({plan_id: planId, coupon_code: document.getElementById('couponInput').value.trim()})
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            status.style.color = '#ef4444';
-            status.textContent = data.error || 'Request submit nahi hui.';
-            return;
-          }
-          status.style.color = '#10b981';
-          status.textContent = data.message || 'Approval request submit ho gayi.';
-          setTimeout(() => location.reload(), 1500);
-        } catch (err) {
-          status.style.color = '#ef4444';
-          status.textContent = 'Network error. Dobara try karein.';
-        }
+      async function submitSubscriptionPayment(){
+        const status=document.getElementById('subStatus'),payer_name=document.getElementById('subscriptionPayerName').value.trim(),utr_ref=document.getElementById('subscriptionUtr').value.trim();
+        if(payer_name.length<2||utr_ref.length<6){status.textContent='Payer name aur valid UTR/reference daalein.';return;}
+        try{const r=await fetch('/api/subscription/manual-submit',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()},body:JSON.stringify({plan_id:selectedPlanId,coupon_code:document.getElementById('couponInput').value.trim(),payer_name,utr_ref})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Submit nahi hua');status.textContent=d.message||'Payment details submit ho gayi.';document.getElementById('subscriptionPayBox').style.display='none';setTimeout(()=>location.reload(),1600);}catch(e){status.textContent=e.message;}
       }
-    </script>ipt>
+    </script>
     {% endif %}
   </div>
 {% endblock %}
