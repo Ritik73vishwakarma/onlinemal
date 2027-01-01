@@ -1270,22 +1270,7 @@ def manual_subscription_submit(user):
 @login_required(roles=['SUPER_ADMIN'])
 def manage_coupons(user):
     if request.method == 'POST':
-        action = request.form.get('action', 'create')
-
-        if action == 'save_subscription_upi':
-            upi_id = request.form.get('subscription_upi_id', '').strip()
-            if upi_id and not UPI_REGEX.match(upi_id):
-                flash('Valid platform UPI ID daalein.', 'error')
-                return redirect(url_for('manage_coupons'))
-            setting = PlatformSetting.query.filter_by(key='subscription_upi_id').first()
-            if not setting:
-                setting = PlatformSetting(key='subscription_upi_id', value=upi_id)
-                db.session.add(setting)
-            else:
-                setting.value = upi_id
-            db.session.commit()
-            flash('Subscription UPI ID save ho gayi.', 'success')
-            return redirect(url_for('manage_coupons'))
+        action = request.form.get('action', '')
 
         if action == 'approve_payment':
             try:
